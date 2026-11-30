@@ -7,6 +7,7 @@ import { type EditorView, layer, RectangleMarker } from "@codemirror/view";
  * on a line that is both.
  */
 const rules: readonly [selector: string, cls: string][] = [
+  [".cm-searchMatch", "sg-bg-match"],
   [".sg-added, .sg-edited", "sg-bg-added"],
   [".sg-removed", "sg-bg-removed"],
   [".sg-inserted", "sg-bg-added-text"],
@@ -47,7 +48,7 @@ export function markers(view: EditorView): RectangleMarker[] {
 }
 
 /**
- * Draws the backgrounds of code blocks, code spans, notes and changes in a layer below the
+ * Draws the backgrounds of code blocks, code spans, notes, changes and search matches in a layer below the
  * selection's. As backgrounds of the text's own elements, they would be painted over the
  * selection, which is drawn behind the text, and hide it.
  */

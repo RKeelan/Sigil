@@ -30,6 +30,7 @@ const palettes: Record<Palette, Record<string, string>> = {
     "--sg-note": "#e8cf9c",
     "--sg-link": "#255a8a",
     "--sg-selection": "#c8d1e0",
+    "--sg-match": "#dcc6e3",
     "--sg-misspelt": "#c8372d",
     "--sg-surface": "#f9f5ec",
     "--sg-added": "#d1e4ce",
@@ -57,6 +58,7 @@ const palettes: Record<Palette, Record<string, string>> = {
     "--sg-note": "#5a4a1c",
     "--sg-link": "#d1ab76",
     "--sg-selection": "#645745",
+    "--sg-match": "#4b3858",
     "--sg-misspelt": "#ee6b5f",
     "--sg-surface": "#2b2b2b",
     "--sg-added": "#213825",
@@ -129,6 +131,7 @@ const styles = EditorView.theme({
   ".sg-bg-code": { backgroundColor: "var(--sg-code-bg)" },
   ".sg-bg-code-span": { borderRadius: "3px" },
   ".sg-bg-note": { backgroundColor: "var(--sg-note)" },
+  ".sg-bg-match": { backgroundColor: "var(--sg-match)" },
   ".sg-bg-added": { backgroundColor: "var(--sg-added)" },
   ".sg-bg-removed": { backgroundColor: "var(--sg-removed)" },
   ".sg-bg-added-text": { backgroundColor: "var(--sg-added-text)" },
@@ -353,6 +356,57 @@ const styles = EditorView.theme({
     border: `1px solid ${rule}`,
     borderRadius: "3px",
     padding: "0 0.4em",
+  },
+
+  // Find and replace. A match's background is drawn in the backgrounds layer, and the match the
+  // panel has gone to is the selection.
+  ".cm-searchMatch, .cm-searchMatch-selected": {
+    backgroundColor: "transparent",
+  },
+  ".cm-panels": { backgroundColor: "var(--sg-surface)", color: "var(--sg-fg)" },
+  ".cm-panels.cm-panels-top": { borderBottom: `1px solid ${rule}` },
+  ".cm-panel.cm-search": {
+    fontFamily: mono,
+    fontSize: "0.8em",
+    padding: "0.4em 2.5em 0.4em 0.6em",
+  },
+  ".cm-panel.cm-search input, .cm-panel.cm-search button, .cm-panel.cm-search label":
+    { margin: "0.2em 0.6em 0.2em 0" },
+  ".cm-panel.cm-search label": { fontSize: "inherit" },
+  ".cm-panel.cm-search .cm-textfield, .cm-panel.cm-search .cm-button": {
+    font: "inherit",
+    color: "var(--sg-fg)",
+    border: `1px solid ${rule}`,
+    borderRadius: "3px",
+    padding: "0.2em 0.5em",
+  },
+  ".cm-panel.cm-search .cm-textfield": {
+    width: "16em",
+    backgroundColor: "var(--sg-bg)",
+  },
+  ".cm-panel.cm-search .cm-textfield:focus": {
+    outline: "1px solid var(--sg-muted)",
+    outlineOffset: "-1px",
+  },
+  ".cm-panel.cm-search .cm-button": {
+    backgroundColor: "transparent",
+    backgroundImage: "none",
+    cursor: "pointer",
+  },
+  ".cm-panel.cm-search .cm-button:hover": {
+    backgroundColor: "var(--sg-code-bg)",
+  },
+  ".cm-panel.cm-search input[type=checkbox]": {
+    accentColor: "var(--sg-muted)",
+    margin: "0 0.3em 0 0",
+    verticalAlign: "-0.1em",
+  },
+  ".cm-panel.cm-search [name=close]": {
+    top: "0.35em",
+    right: "0.5em",
+    color: "var(--sg-muted)",
+    fontSize: "1.3em",
+    cursor: "pointer",
   },
 
   // Changes. Their backgrounds are drawn in the backgrounds layer.

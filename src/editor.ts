@@ -19,6 +19,7 @@ import {
   type RevealScope,
   revealScope,
 } from "./render/preview.ts";
+import { searchPanel } from "./search.ts";
 import { type Snippet, snippets } from "./snippets.ts";
 import { type Misspelling, spellCheck } from "./spell.ts";
 import { Sync, type Unconfirmed } from "./sync.ts";
@@ -162,6 +163,7 @@ export class Sigil {
       this.scope.of(revealScope.of(this.current.reveal)),
       livePreview(),
       frontMatterFold(),
+      searchPanel(),
       editingKeys(),
       bases,
       this.snippetList.of(this.snippetExtension()),
