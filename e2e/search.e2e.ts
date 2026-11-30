@@ -1,6 +1,8 @@
 import { expect, test } from "./demo.ts";
 
-test("Ctrl+F finds text, and Enter goes to each match", async ({ demo }) => {
+test("Ctrl+F finds text as it is typed, and Enter goes to each match", async ({
+  demo,
+}) => {
   await demo.open("basics");
   await demo.setText("one two one\n\nthree one\n", 0);
   await demo.page.keyboard.press("Control+f");
@@ -13,7 +15,7 @@ test("Ctrl+F finds text, and Enter goes to each match", async ({ demo }) => {
     demo.page.evaluate(
       () => window.sigil.editor.view.state.selection.main.from,
     );
-  await find.press("Enter");
+  // Typing goes to the first match, and Enter to the next.
   expect(await from()).toBe(0);
   await find.press("Enter");
   expect(await from()).toBe(8);
@@ -30,8 +32,8 @@ test("going to a match in hidden syntax shows the syntax", async ({ demo }) => {
   await expect(line).toHaveText("A link here.");
   await demo.page.keyboard.press("Control+f");
   const find = demo.page.locator(".cm-search [name=search]");
-  await find.pressSequentially("target");
-  await find.press("Enter");
+  // Filling the field, as a paste does, finds as typing does.
+  await find.fill("target");
   await expect(line).toContainText("example.com/target");
 });
 

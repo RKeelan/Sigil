@@ -90,6 +90,50 @@ describe("search panel", () => {
     expect(sigil.view.state.selection.main.from).toBe(8);
   });
 
+  describe("goes to a match as the text to find changes", () => {
+    function typeToFind(text: string) {
+      const find = field("search");
+      find.value = text;
+      find.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+
+    const selected = (sigil: Sigil) => {
+      const { from, to } = sigil.view.state.selection.main;
+      return [from, to];
+    };
+
+    test("the first at or after the cursor", () => {
+      const sigil = open("one two one two");
+      sigil.view.dispatch({ selection: { anchor: 4 } });
+      press(sigil, "f", { ctrlKey: true });
+      expect(selected(sigil)).toEqual([4, 4]);
+      typeToFind("o");
+      expect(selected(sigil)).toEqual([6, 7]);
+      typeToFind("on");
+      expect(selected(sigil)).toEqual([8, 10]);
+      typeToFind("one");
+      expect(selected(sigil)).toEqual([8, 11]);
+    });
+
+    test("the first in the document when there is none after", () => {
+      const sigil = open("one two");
+      sigil.view.dispatch({ selection: { anchor: 5 } });
+      press(sigil, "f", { ctrlKey: true });
+      typeToFind("one");
+      expect(selected(sigil)).toEqual([0, 3]);
+    });
+
+    test("not when only the replacement changes", () => {
+      const sigil = open("one two one");
+      sigil.view.dispatch({ selection: { anchor: 4 } });
+      press(sigil, "f", { ctrlKey: true });
+      const replace = field("replace");
+      replace.value = "three";
+      replace.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(selected(sigil)).toEqual([4, 4]);
+    });
+  });
+
   test("replaces every match, as an edit the user made", () => {
     const sigil = open("one two one");
     sigil.view.dispatch({ selection: EditorSelection.range(0, 3) });
