@@ -80,6 +80,8 @@ export function diffLines(a: readonly string[], b: readonly string[]): Hunk[] {
   if (full) return whole;
   const hunks: Hunk[] = [];
   for (const change of diff(textA, textB, { timeout: diffTimeout })) {
+    // The diff sometimes reports an empty change, which isn't one.
+    if (change.fromA === change.toA && change.fromB === change.toB) continue;
     const hunk = {
       fromA: start + change.fromA,
       toA: start + change.toA,
@@ -441,20 +443,41 @@ export function updateBlocks(
 }
 
 /**
- * The changes to show after one of them is staged, which puts the document's version of it in
- * the index. The others stay as they were, and those after it move with the lines it put in the
+ * The changes to show after one of them is staged, in whole or in part, which grew the index by
+ * `grown` lines. What is left of the staged change, if anything, is worked out again from the new
+ * index; the others stay as they were, and those after it move with the lines staging put in the
  * index or took out of it.
  */
 export function blocksAfterStaging(
   blocks: readonly Block[],
   staged: Block,
+  grown: number,
+  index: readonly string[],
+  doc: readonly string[],
+  canEdit: (hunk: Hunk) => boolean = () => true,
 ): Block[] {
   const { hunk } = staged;
-  const grown = hunk.toB - hunk.fromB - (hunk.toA - hunk.fromA);
+  const left = diffLines(
+    index.slice(hunk.fromA, hunk.toA + grown),
+    doc.slice(hunk.fromB, hunk.toB),
+  ).map((part) =>
+    blockOf(
+      {
+        fromA: part.fromA + hunk.fromA,
+        toA: part.toA + hunk.fromA,
+        fromB: part.fromB + hunk.fromB,
+        toB: part.toB + hunk.fromB,
+      },
+      index,
+      doc,
+      canEdit,
+    ),
+  );
   const kept: Block[] = [];
   for (const block of blocks) {
-    if (blockKey(block) === blockKey(staged)) continue;
-    kept.push(block.hunk.fromA >= hunk.toA ? shift(block, grown, 0) : block);
+    if (blockKey(block) === blockKey(staged)) kept.push(...left);
+    else
+      kept.push(block.hunk.fromA >= hunk.toA ? shift(block, grown, 0) : block);
   }
   return kept;
 }
@@ -471,4 +494,50 @@ export function indexAfter(
     ...doc.slice(hunk.fromB, hunk.toB),
     ...index.slice(hunk.toA),
   ];
+}
+
+/**
+ * The index's lines after staging the selected part of a change, or null when the selection takes
+ * none of it. `selected` says whether a line of the document is selected, and `covered` whether
+ * the selection runs across the place where a run of removed lines is drawn.
+ *
+ * Only the document's lines can be selected, so the lines taken out go with the lines that took
+ * their place. A line shown as an edit is staged as edited when it is selected, and otherwise
+ * keeps its old text in the index. Between edits, each selected line put in is staged, and the
+ * lines taken out there are staged with them, or on their own when the selection covers them.
+ * Lines put in that aren't selected stay out of the index, and lines taken out that aren't staged
+ * stay in it.
+ */
+export function indexAfterSelection(
+  block: Block,
+  index: readonly string[],
+  doc: readonly string[],
+  selected: (line: number) => boolean,
+  covered: (removal: Removal) => boolean,
+): string[] | null {
+  const { hunk } = block;
+  const middle: string[] = [];
+  let taken = false;
+  let a = hunk.fromA;
+  let b = hunk.fromB;
+  for (const edit of [...block.edits, null]) {
+    const toA = edit ? edit.a : hunk.toA;
+    const toB = edit ? edit.b : hunk.toB;
+    const added: string[] = [];
+    for (let n = b; n < toB; n++) if (selected(n)) added.push(doc[n] as string);
+    const removal = block.removals.find((run) => run.from === a && toA > a);
+    const take =
+      added.length > 0 || (removal !== undefined && covered(removal));
+    taken ||= take;
+    if (!take) middle.push(...index.slice(a, toA));
+    middle.push(...added);
+    if (!edit) break;
+    const edited = selected(edit.b);
+    taken ||= edited;
+    middle.push((edited ? doc[edit.b] : index[edit.a]) as string);
+    a = edit.a + 1;
+    b = edit.b + 1;
+  }
+  if (!taken) return null;
+  return [...index.slice(0, hunk.fromA), ...middle, ...index.slice(hunk.toA)];
 }

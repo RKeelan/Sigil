@@ -402,6 +402,57 @@ describe("changes", () => {
     expect(labels()).toEqual(["Stage", "Stage"]);
   });
 
+  test("gives each change a button that stages it and goes to the next", () => {
+    const indexes: string[] = [];
+    const sigil = review({ setIndex: (value) => indexes.push(value) });
+    const next = () =>
+      sigil.view.dom.querySelector(".sg-actions .sg-action-next");
+    expect(next()?.getAttribute("title")).toBe("Stage and Go To Next");
+    expect(count(sigil, ".sg-actions .sg-action-next")).toBe(3);
+    const cursor = () => sigil.view.state.selection.main.head;
+    mousedown(next());
+    expect(indexes.length).toBe(1);
+    // The next change is the line taken out before "four".
+    expect(cursor()).toBe(sigil.view.state.doc.line(4).from);
+    const keys = () => shownChanges(sigil.view.state).map(blockKey);
+    expect(keys()).toEqual(["3:4:3:3", "5:5:4:5"]);
+    applyChange(sigil.view, "5:5:4:5", true);
+    // After the last change, the cursor goes round to the first that is left.
+    expect(cursor()).toBe(sigil.view.state.doc.line(4).from);
+    sigil.view.dispatch({ selection: { anchor: 0 } });
+    applyChange(sigil.view, "3:4:3:3", true);
+    expect(shownChanges(sigil.view.state)).toEqual([]);
+    expect(cursor()).toBe(0);
+  });
+
+  test("stages only the selected lines of a change", () => {
+    const indexes: string[] = [];
+    const sigil = open("a\nx\ny\nz\n", {
+      host: { setIndex: (value) => indexes.push(value) },
+    });
+    sigil.setChanges({ index: "a\nz\n" });
+    const y = sigil.view.state.doc.line(3);
+    sigil.view.dispatch({ selection: { anchor: y.from, head: y.to } });
+    mousedown(sigil.view.dom.querySelector(".sg-action"));
+    expect(indexes).toEqual(["a\ny\nz\n"]);
+    expect(shownChanges(sigil.view.state).map(blockKey)).toEqual(["1:1:1:2"]);
+    // A selection that takes none of the change leaves the whole change to be staged.
+    sigil.view.dispatch({ selection: { anchor: 0, head: 1 } });
+    applyChange(sigil.view, "1:1:1:2");
+    expect(indexes[1]).toBe("a\nx\ny\nz\n");
+  });
+
+  test("stages lines taken out when the selection runs across them", () => {
+    const indexes: string[] = [];
+    const sigil = open("a\nb\nc\n", {
+      host: { setIndex: (value) => indexes.push(value) },
+    });
+    sigil.setChanges({ index: "a\ngone\nb\nc\n" });
+    sigil.view.dispatch({ selection: { anchor: 0, head: 3 } });
+    applyChange(sigil.view, "1:2:1:1");
+    expect(indexes).toEqual(["a\nb\nc\n"]);
+  });
+
   test("draws a staged change as plain text", () => {
     const sigil = review();
     for (const block of [...shownChanges(sigil.view.state)].reverse())

@@ -32,8 +32,10 @@ import {
   buildBlocks,
   type Hunk,
   indexAfter,
+  indexAfterSelection,
   type LineChange,
   linesOf,
+  type Removal,
   updateBlocks,
 } from "./model.ts";
 
@@ -158,7 +160,16 @@ class ChangeClass extends GutterMarker {
 const addedGutterClass = new ChangeClass("sg-gutter-added");
 const removedGutterClass = new ChangeClass("sg-gutter-removed");
 
-const label = "Stage";
+/** A change's buttons: Stage, and Stage and Go To Next, which shows an arrow. */
+const buttons = [
+  { className: "sg-action", text: "Stage", label: "Stage", next: false },
+  {
+    className: "sg-action-next",
+    text: "↓",
+    label: "Stage and Go To Next",
+    next: true,
+  },
+];
 
 class ActionMarker extends GutterMarker {
   constructor(readonly key: string) {
@@ -170,24 +181,36 @@ class ActionMarker extends GutterMarker {
   }
 
   override toDOM(view: EditorView) {
-    const dom = view.dom.ownerDocument.createElement("button");
-    dom.type = "button";
-    dom.className = "sg-action";
-    dom.textContent = label;
-    dom.addEventListener("mousedown", (event) => {
-      event.preventDefault();
-      act(view, this.key);
-    });
+    const doc = view.dom.ownerDocument;
+    const dom = doc.createElement("span");
+    dom.className = "sg-action-group";
+    for (const { className, text, label, next } of buttons) {
+      const button = dom.appendChild(doc.createElement("button"));
+      button.type = "button";
+      button.className = className;
+      button.textContent = text;
+      button.title = label;
+      // Acting on mousedown, with its default prevented, keeps the editor's selection.
+      button.addEventListener("mousedown", (event) => {
+        event.preventDefault();
+        act(view, this.key, next);
+      });
+    }
     return dom;
   }
 }
 
-/** Holds the buttons' column at a button's width, so that text never re-wraps as buttons come and go. */
+/** Holds the buttons' column at the buttons' width, so that text never re-wraps as buttons come and go. */
 class ActionSpacer extends GutterMarker {
   override toDOM(view: EditorView) {
-    const dom = view.dom.ownerDocument.createElement("span");
-    dom.className = "sg-action-spacer";
-    dom.textContent = label;
+    const doc = view.dom.ownerDocument;
+    const dom = doc.createElement("span");
+    dom.className = "sg-action-group";
+    for (const { text } of buttons) {
+      const spacer = dom.appendChild(doc.createElement("span"));
+      spacer.className = "sg-action-spacer";
+      spacer.textContent = text;
+    }
     return dom;
   }
 }
@@ -329,11 +352,19 @@ const model = StateField.define<Model | null>({
     const base = tr.state.field(bases);
     if (!value || !base || base !== tr.startState.field(bases)) {
       const staged = tr.effects.find((effect) => effect.is(stage));
-      if (value && base && staged && !tr.docChanged)
+      const before = tr.startState.field(bases);
+      if (value && base && before && staged && !tr.docChanged)
         return draw(
           tr.state,
           base,
-          blocksAfterStaging(value.blocks, staged.value),
+          blocksAfterStaging(
+            value.blocks,
+            staged.value,
+            base.index.lines - before.index.lines,
+            linesOf(base.index),
+            linesOf(tr.state.doc),
+            canEditIn(tr.state),
+          ),
         );
       return build(tr.state);
     }
@@ -365,25 +396,83 @@ export function shownChanges(state: EditorState): readonly Block[] {
 }
 
 /**
- * Stages a change. What the index should hold is worked out as text, the index with that one
- * change applied, and handed over; nothing here knows about Git.
+ * The index's lines after staging a change: the part of it the selection takes, or all of it
+ * when the selection takes none.
  */
-function act(view: EditorView, key: string) {
+function stagedIndex(
+  state: EditorState,
+  block: Block,
+  index: readonly string[],
+) {
+  const { doc, selection } = state;
+  const docLines = linesOf(doc);
+  const ranges = selection.ranges.filter((range) => !range.empty);
+  // A line is selected when the selection takes any of it, or the line break after it.
+  const selected = (n: number) => {
+    const line = doc.line(n + 1);
+    return ranges.some((r) => r.from <= line.to && r.to > line.from);
+  };
+  // Removed lines are drawn above the line they were taken out before, or below the last line.
+  const covered = ({ at }: Removal) => {
+    const pos = at >= doc.lines ? doc.length : doc.line(at + 1).from;
+    return ranges.some((r) => r.from < pos && r.to >= pos);
+  };
+  return (
+    (ranges.length > 0 &&
+      indexAfterSelection(block, index, docLines, selected, covered)) ||
+    indexAfter(block, index, docLines)
+  );
+}
+
+/**
+ * Stages a change, or the part of it the selection takes, and with `next`, moves the cursor to
+ * the next change, going round to the first after the last. What the index should hold is worked
+ * out as text and handed over; nothing here knows about Git.
+ */
+function act(view: EditorView, key: string, next = false) {
   const { state } = view;
   const base = state.field(bases);
-  const block = shownChanges(state).find((b) => blockKey(b) === key);
+  const blocks = shownChanges(state);
+  const at = blocks.findIndex((b) => blockKey(b) === key);
+  const block = blocks[at];
   if (!base || !block) return;
-  const lines = indexAfter(block, linesOf(base.index), linesOf(state.doc));
+  const lines = stagedIndex(state, block, linesOf(base.index));
   view.dispatch({
     effects: [setBases.of({ ...base, index: Text.of(lines) }), stage.of(block)],
   });
   const text = lines.join(base.indexEol);
   for (const notify of state.facet(onIndex)) notify(text);
+  if (next) goToNext(view, blocks[at + 1] ?? (at > 0 ? blocks[0] : undefined));
 }
 
-/** Stages the change with the given key, as its button would. */
-export function applyChange(view: EditorView, key: string) {
-  act(view, key);
+/**
+ * Moves the cursor to the start of a change and scrolls it into view: `following`, the change
+ * that came next before staging, or else what is left of the staged change.
+ */
+function goToNext(view: EditorView, following: Block | undefined) {
+  const left = shownChanges(view.state);
+  // Staging moves changes in the index but not in the document.
+  const target = following
+    ? left.find(
+        ({ hunk }) =>
+          hunk.fromB === following.hunk.fromB &&
+          hunk.toB === following.hunk.toB,
+      )
+    : left[0];
+  if (!target) return;
+  const { doc } = view.state;
+  const { fromB } = target.hunk;
+  const pos = fromB >= doc.lines ? doc.length : doc.line(fromB + 1).from;
+  view.dispatch({
+    selection: { anchor: pos },
+    effects: EditorView.scrollIntoView(pos, { y: "center" }),
+  });
+  view.focus();
+}
+
+/** Stages the change with the given key, as its buttons would. */
+export function applyChange(view: EditorView, key: string, next = false) {
+  act(view, key, next);
 }
 
 /** Whether a change touches the front matter, which then has to be in view. */
@@ -410,8 +499,9 @@ function touchesLine(state: EditorState, number: number): boolean {
 
 /**
  * Shows the document's unstaged changes in place, the differences between the index and the
- * document, each with a button that stages it. A staged change is in the index, so it is shown
- * as plain text, as VS Code's diff view against the index shows it.
+ * document, each with Stage and Stage and Go To Next, which stage it, or the part of it the
+ * selection takes. A staged change is in the index, so it is shown as plain text, as VS Code's
+ * diff view against the index shows it.
  */
 export function changesView(setIndex: (text: string) => void): Extension {
   return [

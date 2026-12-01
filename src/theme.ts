@@ -312,7 +312,7 @@ const styles = EditorView.theme({
     padding: "0.25em",
     boxShadow: "0 2px 8px rgb(0 0 0 / 0.18)",
   },
-  ".sg-menu-item, .sg-action, .sg-action-spacer": {
+  ".sg-menu-item, .sg-action, .sg-action-next, .sg-action-spacer": {
     font: "inherit",
     fontFamily: mono,
     fontSize: "0.8em",
@@ -444,13 +444,16 @@ const styles = EditorView.theme({
   },
   ".cm-gutters.cm-gutters-after": { backgroundColor: "var(--sg-bg)" },
   ".sg-actions .cm-gutterElement": { padding: "0 0.6em 0 0.3em" },
-  ".sg-action, .sg-action-spacer": {
+  ".sg-action-group": { display: "inline-flex", gap: "0.3em" },
+  ".sg-action, .sg-action-next, .sg-action-spacer": {
     padding: "0.1em 0.5em",
     border: `1px solid ${rule}`,
     lineHeight: "1.3",
   },
   ".sg-action-spacer": { display: "inline-block" },
-  ".sg-action:hover": { backgroundColor: "var(--sg-code-bg)" },
+  ".sg-action:hover, .sg-action-next:hover": {
+    backgroundColor: "var(--sg-code-bg)",
+  },
 });
 
 /**

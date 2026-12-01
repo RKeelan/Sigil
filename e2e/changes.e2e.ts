@@ -59,6 +59,35 @@ test("staging every change makes the index the document", async ({ demo }) => {
   await expect(demo.page.locator(".sg-removed")).toHaveCount(0);
 });
 
+test("Stage and Go To Next scrolls the next change into view", async ({
+  demo,
+}) => {
+  await demo.open("basics");
+  const lines = Array.from({ length: 300 }, (_, i) => `Paragraph ${i + 1}.`);
+  const index = `${lines.join("\n\n")}\n`;
+  await demo.setText(
+    index
+      .replace("Paragraph 2.", "Paragraph two.")
+      .replace("Paragraph 280.", "Paragraph two hundred and eighty."),
+    0,
+  );
+  await demo.page.evaluate((text) => {
+    window.sigil.editor.setChanges({ index: text });
+  }, index);
+  const next = demo.page.locator(".sg-action-next");
+  await expect(next).toHaveCount(1);
+  await expect(demo.line("two hundred and eighty")).not.toBeInViewport();
+  await next.click();
+  await expect(demo.line("two hundred and eighty")).toBeInViewport();
+  expect(await demo.page.evaluate(() => window.sigil.index)).toContain(
+    "Paragraph two.",
+  );
+  const head = await demo.page.evaluate(
+    () => window.sigil.editor.view.state.selection.main.head,
+  );
+  expect(head).toBe((await demo.text()).indexOf("Paragraph two hundred"));
+});
+
 test("the demo's Unstage all puts HEAD back in the index", async ({ demo }) => {
   await demo.open("changes");
   const unstage = demo.page.getByRole("button", { name: "Unstage all" });

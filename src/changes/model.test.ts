@@ -7,6 +7,7 @@ import {
   buildBlocks,
   diffLines,
   indexAfter,
+  indexAfterSelection,
   lineEdits,
   linesOf,
   removals,
@@ -269,8 +270,21 @@ describe("updateBlocks", () => {
       for (let step = 0; step < 20; step++) {
         if (blocks.length > 0 && random(4) === 0) {
           const staged = blocks[random(blocks.length)] as Block;
-          index = indexAfter(staged, index, doc);
-          blocks = blocksAfterStaging(blocks, staged);
+          // Stage the whole change, or a random part of it.
+          const part =
+            random(2) === 0
+              ? indexAfterSelection(
+                  staged,
+                  index,
+                  doc,
+                  () => random(2) === 0,
+                  () => random(2) === 0,
+                )
+              : null;
+          const next = part ?? indexAfter(staged, index, doc);
+          const grown = next.length - index.length;
+          index = next;
+          blocks = blocksAfterStaging(blocks, staged, grown, index, doc);
         } else {
           // Replace some lines, as an edit to the document's text would.
           const from = random(doc.length);
@@ -342,10 +356,90 @@ describe("blocksAfterStaging", () => {
     const doc = lines("a\nx\ny\n\nB\n\nc\nz");
     const blocks = buildBlocks(index, doc);
     const staged = blocks[0] as Block;
-    const after = blocksAfterStaging(blocks, staged);
     const newIndex = indexAfter(staged, index, doc);
+    const grown = newIndex.length - index.length;
+    const after = blocksAfterStaging(blocks, staged, grown, newIndex, doc);
     expectDescribes(after, newIndex, doc);
     expect(after).toEqual(buildBlocks(newIndex, doc));
+  });
+});
+
+describe("blocksAfterStaging part of a change", () => {
+  test("keeps what is left of the change", () => {
+    const index = lines("a\nb\nc");
+    const doc = lines("a\nx\ny\nc");
+    const blocks = buildBlocks(index, doc);
+    const staged = blocks[0] as Block;
+    const newIndex = indexAfterSelection(
+      staged,
+      index,
+      doc,
+      (n) => n === 1,
+      () => false,
+    ) as string[];
+    expect(newIndex).toEqual(lines("a\nx\nc"));
+    const grown = newIndex.length - index.length;
+    const after = blocksAfterStaging(blocks, staged, grown, newIndex, doc);
+    expectDescribes(after, newIndex, doc);
+    expect(after.map(blockKey)).toEqual(["2:2:2:3"]);
+  });
+});
+
+describe("indexAfterSelection", () => {
+  const none = () => false;
+
+  test("takes nothing when no line of the change is selected", () => {
+    const index = lines("a\nb\nc");
+    const doc = lines("a\nB\nc\nd");
+    const [block] = buildBlocks(index, doc);
+    expect(
+      indexAfterSelection(block as Block, index, doc, (n) => n === 0, none),
+    ).toBeNull();
+  });
+
+  test("stages only the selected lines put in", () => {
+    const index = lines("a\nz");
+    const doc = lines("a\nx\ny\nw\nz");
+    const [block] = buildBlocks(index, doc);
+    expect(
+      indexAfterSelection(block as Block, index, doc, (n) => n !== 2, none),
+    ).toEqual(lines("a\nx\nw\nz"));
+  });
+
+  test("stages an edited line when selected, and keeps its old text otherwise", () => {
+    const first = "the quick brown fox jumps over the fence at noon";
+    const second = "the lazy dog sleeps all day long in the warm sun";
+    const index = [first, second];
+    const doc = [first.replace("brown", "red"), second.replace("warm", "hot")];
+    const [block] = buildBlocks(index, doc);
+    expect((block as Block).edits.length).toBe(2);
+    expect(
+      indexAfterSelection(block as Block, index, doc, (n) => n === 1, none),
+    ).toEqual([first, doc[1] as string]);
+  });
+
+  test("stages removed lines with a selected line that replaced them", () => {
+    const index = lines("a\nold one\nold two\nz");
+    const doc = lines("a\nnew one entirely\nnew two entirely\nz");
+    const [block] = buildBlocks(index, doc);
+    expect((block as Block).edits).toEqual([]);
+    expect(
+      indexAfterSelection(block as Block, index, doc, (n) => n === 2, none),
+    ).toEqual(lines("a\nnew two entirely\nz"));
+  });
+
+  test("stages removed lines the selection covers, and keeps others", () => {
+    const index = lines("a\ngone\nb\nalso gone\nc");
+    const doc = lines("a\nb\nc");
+    const blocks = buildBlocks(index, doc);
+    expect(blocks.length).toBe(2);
+    const [first] = blocks;
+    expect(
+      indexAfterSelection(first as Block, index, doc, none, () => true),
+    ).toEqual(lines("a\nb\nalso gone\nc"));
+    expect(
+      indexAfterSelection(first as Block, index, doc, none, none),
+    ).toBeNull();
   });
 });
 
