@@ -77,6 +77,19 @@
         <label class="switch"
           ><input type="checkbox" id="changes" checked /> Changes</label
         >
+        <fieldset class="segmented" id="view">
+          <legend class="caption">View</legend>
+          <label
+            ><input type="radio" name="view" value="unstaged" checked /><span
+              >Unstaged</span
+            ></label
+          >
+          <label
+            ><input type="radio" name="view" value="staged" /><span
+              >Staged</span
+            ></label
+          >
+        </fieldset>
         <!-- The host's own control, as VS Code's Source Control view has. -->
         <button type="button" class="button" id="unstage">Unstage all</button>
       </div>

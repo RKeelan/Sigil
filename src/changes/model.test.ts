@@ -7,6 +7,8 @@ import {
   buildBlocks,
   diffLines,
   indexAfter,
+  indexAfterUnstaging,
+  indexBefore,
   indexAfterSelection,
   lineEdits,
   linesOf,
@@ -471,6 +473,78 @@ describe("indexAfter", () => {
     const after = indexAfter(first as Block, index, doc);
     expect(after).toEqual(lines("A\n\nb\n\nc"));
     expect(buildBlocks(after, doc).length).toBe(1);
+  });
+});
+
+describe("indexAfterUnstaging", () => {
+  const none = () => false;
+
+  test("takes nothing when no line of the change is selected", () => {
+    const head = lines("a\nb\nc");
+    const index = lines("a\nB\nc\nd");
+    const [block] = buildBlocks(head, index);
+    expect(
+      indexAfterUnstaging(block as Block, head, index, (n) => n === 0, none),
+    ).toBeNull();
+  });
+
+  test("takes only the selected lines put in back out of the index", () => {
+    const head = lines("a\nz");
+    const index = lines("a\nx\ny\nw\nz");
+    const [block] = buildBlocks(head, index);
+    expect(
+      indexAfterUnstaging(block as Block, head, index, (n) => n === 2, none),
+    ).toEqual(lines("a\nx\nw\nz"));
+  });
+
+  test("gives an edited line its old text back when selected", () => {
+    const first = "the quick brown fox jumps over the fence at noon";
+    const second = "the lazy dog sleeps all day long in the warm sun";
+    const head = [first, second];
+    const index = [
+      first.replace("brown", "red"),
+      second.replace("warm", "hot"),
+    ];
+    const [block] = buildBlocks(head, index);
+    expect((block as Block).edits.length).toBe(2);
+    expect(
+      indexAfterUnstaging(block as Block, head, index, (n) => n === 1, none),
+    ).toEqual([index[0] as string, second]);
+  });
+
+  test("puts removed lines back with a selected line that replaced them", () => {
+    const head = lines("a\nold one\nold two\nz");
+    const index = lines("a\nnew one entirely\nnew two entirely\nz");
+    const [block] = buildBlocks(head, index);
+    expect((block as Block).edits).toEqual([]);
+    expect(
+      indexAfterUnstaging(block as Block, head, index, (n) => n === 2, none),
+    ).toEqual(lines("a\nold one\nold two\nnew one entirely\nz"));
+  });
+
+  test("puts back removed lines the selection covers, and leaves others out", () => {
+    const head = lines("a\ngone\nb\nalso gone\nc");
+    const index = lines("a\nb\nc");
+    const [first] = buildBlocks(head, index);
+    expect(
+      indexAfterUnstaging(first as Block, head, index, none, () => true),
+    ).toEqual(lines("a\ngone\nb\nc"));
+  });
+
+  test("unstaging every change makes the index HEAD", () => {
+    for (const [head, index] of [
+      ["one\n2\nthree\n", "one\n2\nthree\nfour\n"],
+      ["a\n\nB\n\nc\n", "A\n\nB\n\nC"],
+      ["", "new file\n"],
+    ] as const) {
+      let current = lines(index);
+      for (let guard = 0; guard < 20; guard++) {
+        const [block] = buildBlocks(lines(head), current);
+        if (!block) break;
+        current = indexBefore(block, lines(head), current);
+      }
+      expect(current.join("\n")).toBe(head);
+    }
   });
 });
 

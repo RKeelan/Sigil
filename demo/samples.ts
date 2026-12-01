@@ -7,6 +7,7 @@ import frontMatter from "./samples/front-matter.md" with { type: "text" };
 import lists from "./samples/lists.md" with { type: "text" };
 import longCode from "./samples/long-code.md" with { type: "text" };
 import longLines from "./samples/long-lines.md" with { type: "text" };
+import newFile from "./samples/new-file.md" with { type: "text" };
 import tables from "./samples/tables.md" with { type: "text" };
 
 /** A document the demo can load: its text, and the committed and staged texts if they differ. */
@@ -81,6 +82,13 @@ export const samples: Sample[] = [
     text: changes,
     head: changesHead,
     index: changesIndex,
+  },
+  {
+    name: "new-file",
+    title: "New file",
+    text: newFile,
+    head: "",
+    index: "",
   },
   { name: "manuscript", title: "Manuscript", text: manuscript() },
 ];

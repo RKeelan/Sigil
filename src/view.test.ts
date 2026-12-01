@@ -512,3 +512,95 @@ describe("changes", () => {
     expect(foldedFrontMatter(sigil.view.state)).not.toBeNull();
   });
 });
+
+describe("staged view", () => {
+  const head = "a\nold\nz\n";
+  const index = "a\nx\ny\nz\n";
+  const text = "a\nx\ny\nz\nworking\n";
+
+  function staged(setIndex?: (text: string) => void): Sigil {
+    const sigil = open(text, { host: { setIndex } });
+    sigil.setChanges({ index, head });
+    sigil.setSettings({ changeView: "staged" });
+    return sigil;
+  }
+
+  test("shows the index, read-only, with its changes from HEAD", () => {
+    const sigil = staged();
+    expect(sigil.changeView).toBe("staged");
+    expect(sigil.view.state.doc.toString()).toBe("a\nx\ny\nz\n");
+    expect(sigil.view.state.readOnly).toBe(true);
+    expect(shownChanges(sigil.view.state).map(blockKey)).toEqual(["1:2:1:3"]);
+    expect(sigil.view.dom.querySelector(".sg-action")?.textContent).toBe(
+      "Unstage",
+    );
+    expect(sigil.text).toBe(text);
+  });
+
+  test("needs HEAD's text", () => {
+    const sigil = open(text);
+    sigil.setChanges({ index });
+    sigil.setSettings({ changeView: "staged" });
+    expect(sigil.changeView).toBe("unstaged");
+    sigil.setChanges({ index, head });
+    expect(sigil.changeView).toBe("staged");
+  });
+
+  test("unstages the selected lines of a change", () => {
+    const indexes: string[] = [];
+    const sigil = staged((value) => indexes.push(value));
+    const y = sigil.view.state.doc.line(3);
+    sigil.view.dispatch({ selection: { anchor: y.from, head: y.to } });
+    mousedown(sigil.view.dom.querySelector(".sg-action"));
+    expect(indexes).toEqual(["a\nold\nx\nz\n"]);
+    expect(sigil.view.state.doc.toString()).toBe("a\nold\nx\nz\n");
+    expect(shownChanges(sigil.view.state).map(blockKey)).toEqual(["2:2:2:3"]);
+  });
+
+  test("unstages a whole change, and shows it again in the Unstaged view", () => {
+    const indexes: string[] = [];
+    const sigil = staged((value) => indexes.push(value));
+    applyChange(sigil.view, "1:2:1:3");
+    expect(indexes).toEqual([head]);
+    expect(shownChanges(sigil.view.state)).toEqual([]);
+    sigil.setSettings({ changeView: "unstaged" });
+    expect(sigil.view.state.doc.toString()).toBe(text);
+    expect(shownChanges(sigil.view.state).map(blockKey)).toEqual([
+      "1:2:1:3",
+      "3:3:4:5",
+    ]);
+  });
+
+  test("keeps the working document in step while the index is shown", () => {
+    const sigil = staged();
+    expect(sigil.applyEdit([{ from: 0, to: 1, insert: "A" }], 1)).toBe(true);
+    sigil.setText(`${sigil.text}more\n`, 2);
+    expect(sigil.view.state.doc.toString()).toBe(index);
+    sigil.setSettings({ changeView: "unstaged" });
+    expect(sigil.view.state.doc.toString()).toBe("A\nx\ny\nz\nworking\nmore\n");
+  });
+
+  test("shows a new index, or HEAD, in place", () => {
+    const sigil = staged();
+    sigil.setChanges({ index: "a\nx\nz\n", head });
+    expect(sigil.view.state.doc.toString()).toBe("a\nx\nz\n");
+    expect(shownChanges(sigil.view.state).map(blockKey)).toEqual(["1:2:1:2"]);
+    sigil.setChanges({ index: "a\nx\nz\n" });
+    expect(sigil.changeView).toBe("unstaged");
+  });
+
+  test("offers a file that isn't in the index for staging, line by line", () => {
+    const indexes: string[] = [];
+    const sigil = open("first\nsecond\n", {
+      host: { setIndex: (value) => indexes.push(value) },
+    });
+    sigil.setChanges({ index: "", head: "" });
+    expect(shownChanges(sigil.view.state).map(blockKey)).toEqual(["0:0:0:2"]);
+    const second = sigil.view.state.doc.line(2);
+    sigil.view.dispatch({
+      selection: { anchor: second.from, head: second.to },
+    });
+    applyChange(sigil.view, "0:0:0:2");
+    expect(indexes).toEqual(["second\n"]);
+  });
+});

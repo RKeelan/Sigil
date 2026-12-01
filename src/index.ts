@@ -1,5 +1,6 @@
 export {
   type ChangeBases,
+  type ChangeView,
   defaultSettings,
   type Host,
   type Options,

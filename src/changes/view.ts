@@ -8,7 +8,7 @@ import {
   StateEffect,
   StateField,
   Text,
-  type Transaction,
+  Transaction,
 } from "@codemirror/state";
 import {
   Decoration,
@@ -23,6 +23,7 @@ import {
 import { keepFrontMatterOpen } from "../frontmatter.ts";
 import { frontMatterEnd, loadGrammars, parseText } from "../markdown/parser.ts";
 import { renderLines } from "../render/dom.ts";
+import { replacement } from "../replace.ts";
 import { keepLineShown } from "../render/hidden.ts";
 import { measureIn } from "../render/measure.ts";
 import {
@@ -33,13 +34,19 @@ import {
   type Hunk,
   indexAfter,
   indexAfterSelection,
+  indexAfterUnstaging,
+  indexBefore,
   type LineChange,
   linesOf,
   type Removal,
   updateBlocks,
 } from "./model.ts";
 
-/** The text a document is compared with, and the line ending the index is written with. */
+/**
+ * The text a document is compared with, and the line ending the index is written with. In the
+ * Unstaged view the document is the working file and the base is the index; in the Staged view
+ * the document is the index and the base is `HEAD`.
+ */
 export interface Bases {
   index: Text;
   indexEol: string;
@@ -60,8 +67,18 @@ export const bases = StateField.define<Bases | null>({
 /** Goes with the new index when a change is staged, so that the others needn't be worked out again. */
 const stage = StateEffect.define<Block>();
 
-/** Called with the index's new text when a change is staged. */
+/** Called with the index's new text when a change is staged or unstaged. */
 const onIndex = Facet.define<(text: string) => void>();
+
+/**
+ * What a change's buttons do: stage it, in the Unstaged view, or unstage it, in the Staged view,
+ * where the document is the index.
+ */
+export type ChangeAction = "stage" | "unstage";
+
+const changeAction = Facet.define<ChangeAction, ChangeAction>({
+  combine: (values) => values[0] ?? "stage",
+});
 
 class RemovedText extends WidgetType {
   constructor(readonly text: string) {
@@ -160,16 +177,19 @@ class ChangeClass extends GutterMarker {
 const addedGutterClass = new ChangeClass("sg-gutter-added");
 const removedGutterClass = new ChangeClass("sg-gutter-removed");
 
-/** A change's buttons: Stage, and Stage and Go To Next, which shows an arrow. */
-const buttons = [
-  { className: "sg-action", text: "Stage", label: "Stage", next: false },
-  {
-    className: "sg-action-next",
-    text: "↓",
-    label: "Stage and Go To Next",
-    next: true,
-  },
-];
+/** A change's buttons: Stage, and Stage and Go To Next, which shows an arrow, or their Unstage twins. */
+function buttons(action: ChangeAction) {
+  const name = action === "stage" ? "Stage" : "Unstage";
+  return [
+    { className: "sg-action", text: name, label: name, next: false },
+    {
+      className: "sg-action-next",
+      text: "↓",
+      label: `${name} and Go To Next`,
+      next: true,
+    },
+  ];
+}
 
 class ActionMarker extends GutterMarker {
   constructor(readonly key: string) {
@@ -184,7 +204,9 @@ class ActionMarker extends GutterMarker {
     const doc = view.dom.ownerDocument;
     const dom = doc.createElement("span");
     dom.className = "sg-action-group";
-    for (const { className, text, label, next } of buttons) {
+    for (const { className, text, label, next } of buttons(
+      view.state.facet(changeAction),
+    )) {
       const button = dom.appendChild(doc.createElement("button"));
       button.type = "button";
       button.className = className;
@@ -206,7 +228,7 @@ class ActionSpacer extends GutterMarker {
     const doc = view.dom.ownerDocument;
     const dom = doc.createElement("span");
     dom.className = "sg-action-group";
-    for (const { text } of buttons) {
+    for (const { text } of buttons(view.state.facet(changeAction))) {
       const spacer = dom.appendChild(doc.createElement("span"));
       spacer.className = "sg-action-spacer";
       spacer.textContent = text;
@@ -396,14 +418,11 @@ export function shownChanges(state: EditorState): readonly Block[] {
 }
 
 /**
- * The index's lines after staging a change: the part of it the selection takes, or all of it
- * when the selection takes none.
+ * The index's lines after staging or unstaging a change: the part of it the selection takes, or
+ * all of it when the selection takes none. `base` is the base's lines: the index's when staging,
+ * and `HEAD`'s when unstaging.
  */
-function stagedIndex(
-  state: EditorState,
-  block: Block,
-  index: readonly string[],
-) {
+function nextIndex(state: EditorState, block: Block, base: readonly string[]) {
   const { doc, selection } = state;
   const docLines = linesOf(doc);
   const ranges = selection.ranges.filter((range) => !range.empty);
@@ -417,17 +436,24 @@ function stagedIndex(
     const pos = at >= doc.lines ? doc.length : doc.line(at + 1).from;
     return ranges.some((r) => r.from < pos && r.to >= pos);
   };
+  if (state.facet(changeAction) === "unstage")
+    return (
+      (ranges.length > 0 &&
+        indexAfterUnstaging(block, base, docLines, selected, covered)) ||
+      indexBefore(block, base, docLines)
+    );
   return (
     (ranges.length > 0 &&
-      indexAfterSelection(block, index, docLines, selected, covered)) ||
-    indexAfter(block, index, docLines)
+      indexAfterSelection(block, base, docLines, selected, covered)) ||
+    indexAfter(block, base, docLines)
   );
 }
 
 /**
- * Stages a change, or the part of it the selection takes, and with `next`, moves the cursor to
- * the next change, going round to the first after the last. What the index should hold is worked
- * out as text and handed over; nothing here knows about Git.
+ * Stages or unstages a change, or the part of it the selection takes, and with `next`, moves the
+ * cursor to the next change, going round to the first after the last. What the index should hold
+ * is worked out as text and handed over; nothing here knows about Git. Staging changes the base,
+ * the index, and unstaging changes the document, which in the Staged view is the index.
  */
 function act(view: EditorView, key: string, next = false) {
   const { state } = view;
@@ -436,27 +462,55 @@ function act(view: EditorView, key: string, next = false) {
   const at = blocks.findIndex((b) => blockKey(b) === key);
   const block = blocks[at];
   if (!base || !block) return;
-  const lines = stagedIndex(state, block, linesOf(base.index));
-  view.dispatch({
-    effects: [setBases.of({ ...base, index: Text.of(lines) }), stage.of(block)],
-  });
+  const lines = nextIndex(state, block, linesOf(base.index));
   const text = lines.join(base.indexEol);
+  const unstaging = state.facet(changeAction) === "unstage";
+  if (unstaging) {
+    const changes = replacement(state.doc.toString(), lines.join("\n"));
+    if (changes)
+      view.dispatch({
+        changes,
+        annotations: [
+          Transaction.remote.of(true),
+          Transaction.addToHistory.of(false),
+        ],
+      });
+  } else {
+    view.dispatch({
+      effects: [
+        setBases.of({ ...base, index: Text.of(lines) }),
+        stage.of(block),
+      ],
+    });
+  }
   for (const notify of state.facet(onIndex)) notify(text);
-  if (next) goToNext(view, blocks[at + 1] ?? (at > 0 ? blocks[0] : undefined));
+  if (next)
+    goToNext(
+      view,
+      blocks[at + 1] ?? (at > 0 ? blocks[0] : undefined),
+      unstaging,
+    );
 }
 
 /**
  * Moves the cursor to the start of a change and scrolls it into view: `following`, the change
- * that came next before staging, or else what is left of the staged change.
+ * that came next before staging or unstaging, or else what is left of the change acted on.
  */
-function goToNext(view: EditorView, following: Block | undefined) {
+function goToNext(
+  view: EditorView,
+  following: Block | undefined,
+  unstaging: boolean,
+) {
   const left = shownChanges(view.state);
-  // Staging moves changes in the index but not in the document.
+  // Staging moves changes in the index, the base, but not in the document. Unstaging moves them
+  // in the document, the index, but not in the base, `HEAD`.
   const target = following
-    ? left.find(
-        ({ hunk }) =>
-          hunk.fromB === following.hunk.fromB &&
-          hunk.toB === following.hunk.toB,
+    ? left.find(({ hunk }) =>
+        unstaging
+          ? hunk.fromA === following.hunk.fromA &&
+            hunk.toA === following.hunk.toA
+          : hunk.fromB === following.hunk.fromB &&
+            hunk.toB === following.hunk.toB,
       )
     : left[0];
   if (!target) return;
@@ -470,7 +524,7 @@ function goToNext(view: EditorView, following: Block | undefined) {
   view.focus();
 }
 
-/** Stages the change with the given key, as its buttons would. */
+/** Stages or unstages the change with the given key, as its buttons would. */
 export function applyChange(view: EditorView, key: string, next = false) {
   act(view, key, next);
 }
@@ -498,15 +552,20 @@ function touchesLine(state: EditorState, number: number): boolean {
 }
 
 /**
- * Shows the document's unstaged changes in place, the differences between the index and the
- * document, each with Stage and Stage and Go To Next, which stage it, or the part of it the
- * selection takes. A staged change is in the index, so it is shown as plain text, as VS Code's
- * diff view against the index shows it.
+ * Shows the differences between the base and the document in place. With `stage`, the document
+ * is the working file and the base the index, and each change has Stage and Stage and Go To
+ * Next, which stage it, or the part of it the selection takes. A staged change is in the index,
+ * so it is shown as plain text, as VS Code's diff view against the index shows it. With
+ * `unstage`, the document is the index and the base `HEAD`, and the buttons unstage instead.
  */
-export function changesView(setIndex: (text: string) => void): Extension {
+export function changesView(
+  setIndex: (text: string) => void,
+  action: ChangeAction = "stage",
+): Extension {
   return [
     model,
     onIndex.of(setIndex),
+    changeAction.of(action),
     keepFrontMatterOpen.of(touchesFrontMatter),
     keepLineShown.of(touchesLine),
     gutterWidgetClass.of((_view, widget) =>

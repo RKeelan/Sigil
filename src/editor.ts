@@ -4,10 +4,18 @@ import {
   Compartment,
   EditorState,
   type Extension,
+  type StateEffect,
+  type Text,
   Transaction,
+  type TransactionSpec,
 } from "@codemirror/state";
 import { drawSelection, EditorView } from "@codemirror/view";
-import { bases, changesView, setBases } from "./changes/view.ts";
+import {
+  type Bases,
+  bases as bases_,
+  changesView,
+  setBases,
+} from "./changes/view.ts";
 import { joinLines, offsetIn, positionIn, splitLines } from "./eol.ts";
 import { frontMatterFold, initialCursor } from "./frontmatter.ts";
 import { lineNumbers } from "./gutter.ts";
@@ -22,6 +30,7 @@ import {
 import { searchPanel } from "./search.ts";
 import { type Snippet, snippets } from "./snippets.ts";
 import { type Misspelling, spellCheck } from "./spell.ts";
+import { replacement } from "./replace.ts";
 import { Sync, type Unconfirmed } from "./sync.ts";
 import {
   baseTheme,
@@ -56,7 +65,7 @@ export interface Host {
   checkSpelling?(text: string): Promise<readonly Misspelling[]>;
   /** Called when the user adds a word to the dictionary. */
   addWord?(word: string): void;
-  /** Called with the index's new text when the user stages a change. */
+  /** Called with the index's new text when the user stages or unstages a change. */
   setIndex?(text: string): void;
 }
 
@@ -74,10 +83,18 @@ export interface Settings {
    * constructs it touches. See docs/design.md for what counts as a construct.
    */
   reveal: RevealScope;
-  /** Whether unstaged changes are shown, once the host has supplied the index to compare with. */
+  /** Whether changes are shown, once the host has supplied the index to compare with. */
   showChanges: boolean;
+  /**
+   * Which changes are shown. The Unstaged view is the document, compared with the index, and
+   * stages changes. The Staged view is the index, read-only, compared with `HEAD`, and unstages
+   * them; it needs `HEAD`'s text, and without it the Unstaged view is shown.
+   */
+  changeView: ChangeView;
   snippets: readonly Snippet[];
 }
+
+export type ChangeView = "unstaged" | "staged";
 
 export const defaultSettings: Settings = {
   theme: "system",
@@ -85,6 +102,7 @@ export const defaultSettings: Settings = {
   measure: 90,
   reveal: "line",
   showChanges: true,
+  changeView: "unstaged",
   snippets: [],
 };
 
@@ -109,12 +127,20 @@ export interface Options {
 }
 
 /**
- * The text a document's changes are worked out against: the file as it is in the index. Staged
- * changes are in the index, so they show as plain text; the host offers unstaging, and supplies
- * the index again afterwards.
+ * The texts a document's changes are worked out against: the file as it is in the index, and as
+ * it is in `HEAD`. A file that isn't in the index has an empty index, and every line of it is
+ * shown as put in, ready to be staged; one that isn't in `HEAD` has an empty `HEAD`.
  */
 export interface ChangeBases {
   index: string;
+  /** The file's text in `HEAD`, which the Staged view needs. */
+  head?: string;
+}
+
+interface Texts {
+  index: Text;
+  indexEol: string;
+  head: Text | null;
 }
 
 /** A live-preview Markdown editor. */
@@ -125,7 +151,13 @@ export class Sigil {
   private hostTheme: Palette | null;
   private eol: string;
   private readonly sync: Sync;
-  private hasBases = false;
+  private texts: Texts | null = null;
+  /**
+   * The working document's state while the Staged view is shown in its place, and where to scroll
+   * to when it comes back. Null while the Unstaged view is shown.
+   */
+  private working: EditorState | null = null;
+  private scroll: StateEffect<unknown> | null = null;
   private readonly host: Host;
   private readonly now: () => Date;
   private readonly theme = new Compartment();
@@ -134,7 +166,9 @@ export class Sigil {
   private readonly scope = new Compartment();
   private readonly changes = new Compartment();
   private readonly snippetList = new Compartment();
+  private readonly spelling: Extension = [];
   private readonly recheck: ((view: EditorView) => void) | null = null;
+  private readonly nonce: string | undefined;
   private readonly scheme: MediaQueryList | null;
   private readonly onScheme = () => this.applyTheme();
 
@@ -143,6 +177,7 @@ export class Sigil {
     this.current = { ...defaultSettings, ...options.settings };
     this.hostTheme = options.hostTheme ?? null;
     this.now = options.now ?? (() => new Date());
+    this.nonce = options.nonce;
     const window = options.parent.ownerDocument.defaultView;
     this.scheme = window?.matchMedia?.("(prefers-color-scheme: dark)") ?? null;
     this.scheme?.addEventListener("change", this.onScheme);
@@ -150,33 +185,6 @@ export class Sigil {
     const { text, eol } = splitLines(options.text ?? "");
     this.eol = eol;
     this.sync = new Sync(text, options.version ?? 0);
-    const extensions: Extension[] = [
-      markdownLanguage,
-      EditorState.tabSize.of(4),
-      indentUnit.of("    "),
-      EditorState.allowMultipleSelections.of(true),
-      EditorView.lineWrapping,
-      // Nothing in the editor animates, the cursor included.
-      drawSelection({ cursorBlinkRate: 0 }),
-      backgrounds(),
-      EditorView.contentAttributes.of({ spellcheck: "false" }),
-      this.scope.of(revealScope.of(this.current.reveal)),
-      livePreview(),
-      frontMatterFold(),
-      searchPanel(),
-      editingKeys(),
-      bases,
-      this.snippetList.of(this.snippetExtension()),
-      this.numbers.of(this.current.lineNumbers ? lineNumbers() : []),
-      this.changes.of(this.changesExtension()),
-      baseTheme(),
-      this.theme.of(paletteTheme(this.palette())),
-      this.measure.of(measureTheme(this.current.measure)),
-      EditorView.updateListener.of((update) => {
-        for (const tr of update.transactions) this.report(tr);
-      }),
-    ];
-    if (options.nonce) extensions.push(EditorView.cspNonce.of(options.nonce));
     const { checkSpelling } = this.host;
     if (checkSpelling) {
       const spelling = spellCheck({
@@ -185,22 +193,30 @@ export class Sigil {
           ? (word) => this.host.addWord?.(word)
           : undefined,
       });
-      extensions.push(spelling.extension);
+      this.spelling = spelling.extension;
       this.recheck = spelling.recheck;
     }
-    let state = EditorState.create({ doc: this.sync.doc, extensions });
+    let state = EditorState.create({
+      doc: this.sync.doc,
+      extensions: this.extensions("unstaged"),
+    });
     state = state.update({ selection: { anchor: initialCursor(state) } }).state;
     this.view = new EditorView({ state, parent: options.parent });
   }
 
   /** The document's text, with the line endings it was given with. */
   get text(): string {
-    return joinLines(this.view.state.doc, this.eol);
+    return joinLines(this.workingState.doc, this.eol);
   }
 
   /** The version of the host's text that the editor knows of. */
   get version(): number {
     return this.sync.version;
+  }
+
+  /** Which changes are shown: the Staged view only when the host has supplied `HEAD`. */
+  get changeView(): ChangeView {
+    return this.working ? "staged" : "unstaged";
   }
 
   /**
@@ -213,24 +229,13 @@ export class Sigil {
     const { text, eol } = splitLines(source);
     this.eol = eol;
     this.sync.reset(text, version);
-    const before = this.view.state.doc.toString();
-    const after = text.toString();
-    if (before === after) return;
-    let from = 0;
-    const shorter = Math.min(before.length, after.length);
-    while (from < shorter && before[from] === after[from]) from++;
-    let endBefore = before.length;
-    let endAfter = after.length;
-    while (
-      endBefore > from &&
-      endAfter > from &&
-      before[endBefore - 1] === after[endAfter - 1]
-    ) {
-      endBefore--;
-      endAfter--;
-    }
-    this.view.dispatch({
-      changes: { from, to: endBefore, insert: after.slice(from, endAfter) },
+    const changes = replacement(
+      this.workingState.doc.toString(),
+      text.toString(),
+    );
+    if (!changes) return;
+    this.updateWorking({
+      changes,
       annotations: [
         Transaction.remote.of(true),
         Transaction.addToHistory.of(false),
@@ -257,7 +262,7 @@ export class Sigil {
     );
     const result = this.sync.remote(outside, version);
     if (!result) return false;
-    this.view.dispatch({
+    this.updateWorking({
       changes: result.changes,
       annotations: [
         Transaction.remote.of(true),
@@ -283,16 +288,12 @@ export class Sigil {
   /** Changes some of the settings, leaving the rest as they are. */
   setSettings(settings: Partial<Settings>) {
     this.current = { ...this.current, ...settings };
-    this.view.dispatch({
-      effects: [
-        this.theme.reconfigure(paletteTheme(this.palette())),
-        this.numbers.reconfigure(this.current.lineNumbers ? lineNumbers() : []),
-        this.measure.reconfigure(measureTheme(this.current.measure)),
-        this.scope.reconfigure(revealScope.of(this.current.reveal)),
-        this.changes.reconfigure(this.changesExtension()),
-        this.snippetList.reconfigure(this.snippetExtension()),
-      ],
-    });
+    if (this.working)
+      this.working = this.working.update({
+        effects: this.reconfigure("unstaged"),
+      }).state;
+    this.view.dispatch({ effects: this.reconfigure(this.changeView) });
+    this.showView();
   }
 
   /**
@@ -305,31 +306,46 @@ export class Sigil {
   }
 
   /**
-   * Supplies the text that changes are worked out against, or null when there is none, as for a
-   * file that isn't in a repository.
+   * Supplies the texts that changes are worked out against, or null when there are none, as for
+   * a file that isn't in a repository.
    */
   setChanges(texts: ChangeBases | null) {
-    let value = null;
+    const had = this.texts !== null;
     if (texts) {
       const index = splitLines(texts.index);
-      value = { index: index.text, indexEol: index.eol };
+      this.texts = {
+        index: index.text,
+        indexEol: index.eol,
+        head: texts.head === undefined ? null : splitLines(texts.head).text,
+      };
+    } else {
+      this.texts = null;
     }
-    const had = this.hasBases;
-    this.hasBases = value !== null;
-    this.view.dispatch({
-      effects:
-        had === this.hasBases
-          ? setBases.of(value)
-          : [
-              setBases.of(value),
-              this.changes.reconfigure(this.changesExtension()),
-            ],
-    });
+    const effects: StateEffect<unknown>[] = [setBases.of(this.workingBases())];
+    if (had !== (this.texts !== null))
+      effects.push(this.changes.reconfigure(this.changesExtension("unstaged")));
+    this.updateWorking({ effects });
+    if (this.working) {
+      // The Staged view shows the index, which may have changed, against the new `HEAD`.
+      const bases = this.stagedBases();
+      if (bases) {
+        const changes = replacement(
+          this.view.state.doc.toString(),
+          bases.doc.toString(),
+        );
+        this.view.dispatch({
+          changes: changes ?? [],
+          effects: setBases.of(bases.bases),
+          annotations: Transaction.addToHistory.of(false),
+        });
+      }
+    }
+    this.showView();
   }
 
   /** Checks the spelling of the text in view again, as after the dictionary changes. */
   recheckSpelling() {
-    this.recheck?.(this.view);
+    if (!this.working) this.recheck?.(this.view);
   }
 
   focus() {
@@ -341,6 +357,129 @@ export class Sigil {
     this.view.destroy();
   }
 
+  /** The working document's state, whether or not it is in view. */
+  private get workingState(): EditorState {
+    return this.working ?? this.view.state;
+  }
+
+  /** Updates the working document's state, in view or set aside behind the Staged view. */
+  private updateWorking(spec: TransactionSpec) {
+    if (!this.working) {
+      this.view.dispatch(spec);
+      return;
+    }
+    const tr = this.working.update(spec);
+    this.working = tr.state;
+    this.scroll = this.scroll?.map(tr.changes) ?? null;
+  }
+
+  /** Shows the view the settings ask for, if it can be shown. */
+  private showView() {
+    const staged =
+      this.current.changeView === "staged" && this.texts?.head != null;
+    if (staged && !this.working) {
+      const bases = this.stagedBases();
+      if (!bases) return;
+      this.working = this.view.state;
+      this.scroll = this.view.scrollSnapshot();
+      let state = EditorState.create({
+        doc: bases.doc,
+        extensions: this.extensions("staged"),
+      });
+      state = state.update({
+        selection: { anchor: initialCursor(state) },
+        effects: setBases.of(bases.bases),
+      }).state;
+      this.view.setState(state);
+    } else if (!staged && this.working) {
+      const working = this.working;
+      const scroll = this.scroll;
+      this.working = null;
+      this.scroll = null;
+      this.view.setState(working);
+      // Unstaging in the Staged view changed the index the working document is compared with.
+      const bases = this.workingBases();
+      const shown = working.field(bases_)?.index;
+      if (!(shown && bases ? shown.eq(bases.index) : !shown && !bases))
+        this.view.dispatch({ effects: setBases.of(bases) });
+      if (scroll) this.view.dispatch({ effects: scroll });
+    }
+  }
+
+  /** What the working document is compared with: the index. */
+  private workingBases(): Bases | null {
+    const { texts } = this;
+    return texts ? { index: texts.index, indexEol: texts.indexEol } : null;
+  }
+
+  /** The Staged view's document, the index, and what it is compared with, `HEAD`. */
+  private stagedBases(): { doc: Text; bases: Bases } | null {
+    const { texts } = this;
+    if (!texts?.head) return null;
+    return {
+      doc: texts.index,
+      bases: { index: texts.head, indexEol: texts.indexEol },
+    };
+  }
+
+  /** Takes the index's new text, staged or unstaged, and passes it to the host. */
+  private indexChanged(text: string) {
+    if (this.texts) this.texts.index = splitLines(text).text;
+    this.host.setIndex?.(text);
+  }
+
+  private extensions(view: ChangeView): Extension[] {
+    const working = view === "unstaged";
+    const extensions: Extension[] = [
+      markdownLanguage,
+      EditorState.tabSize.of(4),
+      indentUnit.of("    "),
+      EditorState.allowMultipleSelections.of(true),
+      EditorView.lineWrapping,
+      // Nothing in the editor animates, the cursor included.
+      drawSelection({ cursorBlinkRate: 0 }),
+      backgrounds(),
+      EditorView.contentAttributes.of({ spellcheck: "false" }),
+      this.scope.of(revealScope.of(this.current.reveal)),
+      livePreview(),
+      frontMatterFold(),
+      searchPanel(),
+      editingKeys(),
+      bases_,
+      this.snippetList.of(this.snippetExtension(view)),
+      this.numbers.of(this.current.lineNumbers ? lineNumbers() : []),
+      this.changes.of(this.changesExtension(view)),
+      baseTheme(),
+      this.theme.of(paletteTheme(this.palette())),
+      this.measure.of(measureTheme(this.current.measure)),
+    ];
+    if (working) {
+      // The Staged view shows the index, which the user can't edit, and which isn't checked.
+      extensions.push(
+        EditorView.updateListener.of((update) => {
+          for (const tr of update.transactions) this.report(tr);
+        }),
+        this.spelling,
+      );
+    } else {
+      extensions.push(EditorState.readOnly.of(true));
+    }
+    if (this.nonce) extensions.push(EditorView.cspNonce.of(this.nonce));
+    return extensions;
+  }
+
+  /** The effects that bring a view's state in line with the settings. */
+  private reconfigure(view: ChangeView): StateEffect<unknown>[] {
+    return [
+      this.theme.reconfigure(paletteTheme(this.palette())),
+      this.numbers.reconfigure(this.current.lineNumbers ? lineNumbers() : []),
+      this.measure.reconfigure(measureTheme(this.current.measure)),
+      this.scope.reconfigure(revealScope.of(this.current.reveal)),
+      this.changes.reconfigure(this.changesExtension(view)),
+      this.snippetList.reconfigure(this.snippetExtension(view)),
+    ];
+  }
+
   private palette(): Palette {
     if (this.current.theme !== "system") return this.current.theme;
     if (this.hostTheme) return this.hostTheme;
@@ -348,18 +487,22 @@ export class Sigil {
   }
 
   private applyTheme() {
-    this.view.dispatch({
-      effects: this.theme.reconfigure(paletteTheme(this.palette())),
-    });
+    const effects = this.theme.reconfigure(paletteTheme(this.palette()));
+    if (this.working) this.working = this.working.update({ effects }).state;
+    this.view.dispatch({ effects });
   }
 
-  private changesExtension(): Extension {
+  private changesExtension(view: ChangeView): Extension {
     // Without texts to compare with there are no changes to show, and no room is kept for them.
-    if (!this.current.showChanges || !this.hasBases) return [];
-    return changesView((text) => this.host.setIndex?.(text));
+    if (!this.current.showChanges || !this.texts) return [];
+    return changesView(
+      (text) => this.indexChanged(text),
+      view === "unstaged" ? "stage" : "unstage",
+    );
   }
 
-  private snippetExtension(): Extension {
+  private snippetExtension(view: ChangeView): Extension {
+    if (view === "staged") return [];
     return snippets({ snippets: this.current.snippets, now: this.now });
   }
 

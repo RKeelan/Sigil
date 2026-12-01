@@ -26,7 +26,7 @@ const editor = new Sigil({
       return [];
     },
     addWord(word) {},
-    // The index's new text, when a change is staged.
+    // The index's new text, when a change is staged or unstaged.
     setIndex(text) {},
   },
   settings: {
@@ -35,16 +35,17 @@ const editor = new Sigil({
     measure: 90, // characters a line, or null to fill the view
     reveal: "line", // or "construct"
     showChanges: true,
+    changeView: "unstaged", // or "staged"
   },
 });
 
 editor.applyEdit(changes, version); // the host's text changed outside the editor
 editor.setText(text, version); // or start again from the host's text
-editor.setChanges({ index }); // the index text to show unstaged changes against
+editor.setChanges({ index, head }); // the index and HEAD texts to show changes against
 editor.setHostTheme("dark"); // what the System theme follows
 ```
 
-Every member of `host` is optional, and a host that leaves one out goes without what it provides. The versions keep the editor's text and the host's in step when an edit crosses a change made elsewhere; [`docs/design.md`](docs/design.md#document-sync) says how. The editor shows the changes between the index and the document, each with a Stage button and a Stage and Go To Next button. When the selection takes part of a change, either button stages only that part; [`docs/design.md`](docs/design.md#changes-and-staging) gives the rules. A staged change is in the index, so it looks like the rest of the text, as in VS Code's diff view; unstaging is left to the host, which calls `setChanges` with the new index afterwards. `sigil/fonts.css` loads the fonts the editor is set in, Source Serif 4 and IBM Plex Mono; the editor's size is the font size of the element it is put in.
+Every member of `host` is optional, and a host that leaves one out goes without what it provides. The versions keep the editor's text and the host's in step when an edit crosses a change made elsewhere; [`docs/design.md`](docs/design.md#document-sync) says how. The editor shows the changes between the index and the document, each with a Stage button and a Stage and Go To Next button. When the selection takes part of a change, either button stages only that part; [`docs/design.md`](docs/design.md#changes-and-staging) gives the rules. A staged change is in the index, so it looks like the rest of the text, as in VS Code's diff view. The `changeView` setting switches to the Staged view, which shows the index, read-only, against `HEAD`, with Unstage buttons that follow the same rules. A file that isn't in the index is given an empty index, so that every line of it can be staged. `sigil/fonts.css` loads the fonts the editor is set in, Source Serif 4 and IBM Plex Mono; the editor's size is the font size of the element it is put in.
 
 ## Demo page
 

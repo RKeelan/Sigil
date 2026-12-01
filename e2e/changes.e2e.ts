@@ -205,3 +205,47 @@ test("a selection across removed lines doesn't show the browser's own", async ({
   await decoder.close();
   expect(blue).toBeLessThan(0.05);
 });
+
+test("the Staged view shows the index against HEAD, and unstages a change", async ({
+  demo,
+}) => {
+  await demo.open("changes");
+  await demo.page.getByRole("radio", { name: "Staged", exact: true }).check();
+  // The staged changes: an edited word, an added item and a removed paragraph.
+  const unstage = demo.page.locator(".sg-action");
+  await expect(unstage.first()).toHaveText("Unstage");
+  await expect(unstage).toHaveCount(3);
+  await expect(demo.line("four years")).toHaveClass(/sg-edited/);
+  await expect(demo.line("candles")).toHaveClass(/sg-added/);
+  // The index is read-only.
+  await demo.line("candles").click();
+  await demo.page.keyboard.type("zz");
+  await expect(demo.page.getByText("zz")).toHaveCount(0);
+  // Unstaging the added item takes it out of the index and leaves the document as it was.
+  const candles = unstage.nth(1);
+  await candles.click();
+  expect(await demo.page.evaluate(() => window.sigil.index)).toBe(
+    index.replace("- candles\n", ""),
+  );
+  await expect(unstage).toHaveCount(2);
+  expect(await demo.text()).toBe(text);
+  // The item is an unstaged change again.
+  await demo.page.getByRole("radio", { name: "Unstaged", exact: true }).check();
+  await expect(demo.line("candles")).toHaveClass(/sg-added/);
+});
+
+test("a file that isn't in the index can be staged a line at a time", async ({
+  demo,
+}) => {
+  await demo.open("new-file");
+  const line = demo.line("Lines staged move");
+  await expect(line).toHaveClass(/sg-added/);
+  await line.click({ clickCount: 3 });
+  await demo.page.locator(".sg-action").first().click();
+  expect(await demo.page.evaluate(() => window.sigil.index)).toBe(
+    "- Lines staged move to the Staged view.\n",
+  );
+  await demo.page.getByRole("radio", { name: "Staged", exact: true }).check();
+  await expect(demo.page.locator(".sg-action")).toHaveCount(1);
+  await expect(demo.line("Lines staged move")).toHaveClass(/sg-added/);
+});

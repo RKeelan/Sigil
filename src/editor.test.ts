@@ -91,6 +91,7 @@ describe("settings", () => {
       measure: 90,
       reveal: "line",
       showChanges: true,
+      changeView: "unstaged",
       snippets: [],
     });
   });

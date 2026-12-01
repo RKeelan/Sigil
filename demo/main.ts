@@ -36,6 +36,7 @@ const sampleSelect = control<HTMLSelectElement>("sample");
 const measureSelect = control<HTMLSelectElement>("measure");
 const themeGroup = control<HTMLFieldSetElement>("theme");
 const revealGroup = control<HTMLFieldSetElement>("reveal");
+const viewGroup = control<HTMLFieldSetElement>("view");
 const numbers = control<HTMLInputElement>("numbers");
 const changes = control<HTMLInputElement>("changes");
 const unstage = control<HTMLButtonElement>("unstage");
@@ -118,13 +119,13 @@ function setFile(text: string) {
 
 /**
  * Puts HEAD's text back in the index, as Unstage All Changes in VS Code's Source Control view
- * does. Staged changes look like the rest of the text in the editor, so unstaging is the host's
- * to offer.
+ * does. The editor's Staged view unstages a change at a time; unstaging a whole file is the
+ * host's to offer.
  */
 function unstageAll() {
   index = head;
   unstage.disabled = true;
-  editor.setChanges({ index });
+  editor.setChanges({ index, head });
 }
 
 function theme(): Settings["theme"] {
@@ -144,6 +145,11 @@ function reveal(): Settings["reveal"] {
   return (chosen?.value ?? "line") as Settings["reveal"];
 }
 
+function changeView(): Settings["changeView"] {
+  const chosen = viewGroup.querySelector<HTMLInputElement>("input:checked");
+  return (chosen?.value ?? "unstaged") as Settings["changeView"];
+}
+
 function settings(): Settings {
   return {
     theme: theme(),
@@ -151,6 +157,7 @@ function settings(): Settings {
     measure: measureSelect.value ? Number(measureSelect.value) : null,
     reveal: reveal(),
     showChanges: changes.checked,
+    changeView: changeView(),
     snippets: [
       { trigger: ";date", text: "{{date}}" },
       { trigger: "todo", text: "- [ ] {{cursor}}", lineStart: true },
@@ -177,7 +184,7 @@ function load(name: string) {
     settings: settings(),
     nonce,
   });
-  editor.setChanges({ index });
+  editor.setChanges({ index, head });
   unstage.disabled = index === head;
   sampleSelect.value = sample.name;
   if (location.hash.slice(1) !== sample.name)
@@ -192,6 +199,7 @@ themeGroup.addEventListener("change", () => {
 });
 measureSelect.addEventListener("change", () => editor.setSettings(settings()));
 revealGroup.addEventListener("change", () => editor.setSettings(settings()));
+viewGroup.addEventListener("change", () => editor.setSettings(settings()));
 numbers.addEventListener("change", () => editor.setSettings(settings()));
 changes.addEventListener("change", () => editor.setSettings(settings()));
 unstage.addEventListener("click", unstageAll);

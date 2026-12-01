@@ -541,3 +541,64 @@ export function indexAfterSelection(
   if (!taken) return null;
   return [...index.slice(0, hunk.fromA), ...middle, ...index.slice(hunk.toA)];
 }
+
+/**
+ * The index's lines after unstaging a change, given the change from `HEAD` (A) to the index (B):
+ * the change's lines as `HEAD` has them, with the rest of the index as it was.
+ */
+export function indexBefore(
+  block: Block,
+  head: readonly string[],
+  index: readonly string[],
+): string[] {
+  const { hunk } = block;
+  return [
+    ...index.slice(0, hunk.fromB),
+    ...head.slice(hunk.fromA, hunk.toA),
+    ...index.slice(hunk.toB),
+  ];
+}
+
+/**
+ * The index's lines after unstaging the selected part of a change from `HEAD` (A) to the index
+ * (B), or null when the selection takes none of it. The rules are those of staging, the other way
+ * round: a line shown as an edit gets its old text back when it is selected. Between edits, each
+ * selected line put in is taken back out of the index, and the lines taken out there go back in
+ * with it, or on their own when the selection covers them.
+ */
+export function indexAfterUnstaging(
+  block: Block,
+  head: readonly string[],
+  index: readonly string[],
+  selected: (line: number) => boolean,
+  covered: (removal: Removal) => boolean,
+): string[] | null {
+  const { hunk } = block;
+  const middle: string[] = [];
+  let taken = false;
+  let a = hunk.fromA;
+  let b = hunk.fromB;
+  for (const edit of [...block.edits, null]) {
+    const toA = edit ? edit.a : hunk.toA;
+    const toB = edit ? edit.b : hunk.toB;
+    const kept: string[] = [];
+    let unstaged = false;
+    for (let n = b; n < toB; n++) {
+      if (selected(n)) unstaged = true;
+      else kept.push(index[n] as string);
+    }
+    const removal = block.removals.find((run) => run.from === a && toA > a);
+    const restore = unstaged || (removal !== undefined && covered(removal));
+    taken ||= restore;
+    if (restore) middle.push(...head.slice(a, toA));
+    middle.push(...kept);
+    if (!edit) break;
+    const edited = selected(edit.b);
+    taken ||= edited;
+    middle.push((edited ? head[edit.a] : index[edit.b]) as string);
+    a = edit.a + 1;
+    b = edit.b + 1;
+  }
+  if (!taken) return null;
+  return [...index.slice(0, hunk.fromB), ...middle, ...index.slice(hunk.toB)];
+}
