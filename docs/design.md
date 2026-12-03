@@ -58,7 +58,7 @@ The component knows nothing about its host. Its first host is a VS Code extensio
 
 In construct scope, each piece of syntax belongs to one construct, and is shown as typed while the selection touches that construct. A selection touches a construct when the two overlap or meet, so a cursor just before a construct's first character or just after its last touches it, which lets the user step into a construct's marks from either side and delete them.
 
-* A note's opening `$` is shown as part of its name, and its closing `$` belongs to the whole note.
+* A note's dollar signs, opening and closing, are always shown, as part of the note.
 * An emphasis, strong emphasis, strikethrough or code span mark belongs to the span it opens or closes, from the opening mark to the closing one. Spans nest, and the cursor reveals every span around it but none beside it: in `**a *b* c**`, a cursor in `c` shows the `**` marks and hides the `*` marks, and a cursor in `b` shows both.
 * A link's brackets, destination and title belong to the whole link, from `[` to the closing `)` or `]`. An image's source belongs to the whole image, and an autolink's angle brackets to the whole autolink.
 * A backslash escape is a construct of its own: the backslash and the character it escapes.

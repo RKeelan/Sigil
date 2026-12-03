@@ -340,10 +340,7 @@ function inline(
       out.push(mark(node, "sg-note"));
       return;
     case "NoteMark":
-      // The opening `$` stays in view as part of the note's name. The closing one belongs to
-      // the note.
-      if (node.from !== node.node.parent?.from)
-        syntax(node, shown(node.node.parent ?? undefined), out);
+      // Both dollar signs stay in view as part of the note.
       return false;
     case "EmphasisMark":
     case "StrikethroughMark":

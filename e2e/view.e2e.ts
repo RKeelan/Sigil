@@ -463,13 +463,13 @@ test("the manuscript opens, scrolls and takes typing", async ({ demo }) => {
   await expect(demo.line("The end of it all.")).toBeVisible();
 });
 
-test("a note is highlighted, and its closing $ hidden off the cursor's line", async ({
+test("a note is highlighted, with both dollar signs shown off the cursor's line", async ({
   demo,
 }) => {
   await demo.open("basics");
   await demo.setText("Intro\n\nA $Ed check this$ now\n", 0);
   const note = demo.page.locator(".sg-note");
-  await expect(note).toHaveText("$Ed check this");
+  await expect(note).toHaveText("$Ed check this$");
   await expect(demo.page.locator(".sg-backgrounds .sg-bg-note")).toHaveCount(1);
   const highlight = await note.evaluate(() =>
     getComputedStyle(
