@@ -3,9 +3,17 @@
 [![CI](https://github.com/RKeelan/Sigil/actions/workflows/ci.yml/badge.svg)](https://github.com/RKeelan/Sigil/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A live-preview Markdown editor component built on CodeMirror 6: one pane, formatting rendered in place, and the raw syntax shown only on the line the cursor is on, or, with the `reveal` setting at `"construct"`, only in the construct the cursor touches. [`docs/design.md`](docs/design.md) says what it does and why, and the [demo site](https://rkeelan.github.io/Sigil/) lets you try it in a browser.
+A live-preview Markdown editor component built on CodeMirror 6: one pane, formatting rendered in place, and the raw syntax shown only where the cursor is. [`docs/design.md`](docs/design.md) says what it does and why, and the [demo site](https://rkeelan.github.io/Sigil/) lets you try it in a browser.
 
 ## Using it
+
+Install a [released version](https://github.com/RKeelan/Sigil/releases) by its tag:
+
+```sh
+bun add github:RKeelan/Sigil#vX.Y.Z
+```
+
+The package is TypeScript source, so the host's bundler has to handle TypeScript.
 
 The component knows nothing about the page it is on. A host creates an editor in an element and supplies whatever the editor needs from outside itself:
 
@@ -45,13 +53,11 @@ editor.setChanges({ index, head }); // the index and HEAD texts to show changes 
 editor.setHostTheme("dark"); // what the System theme follows
 ```
 
-Every member of `host` is optional, and a host that leaves one out goes without what it provides. The versions keep the editor's text and the host's in step when an edit crosses a change made elsewhere; [`docs/design.md`](docs/design.md#document-sync) says how. The editor shows the changes between the index and the document, each with a Stage button and a Stage and Go To Next button. When the selection takes part of a change, either button stages only that part; [`docs/design.md`](docs/design.md#changes-and-staging) gives the rules. A staged change is in the index, so it looks like the rest of the text, as in VS Code's diff view. The `changeView` setting switches to the Staged view, which shows the index, read-only, against `HEAD`, with Unstage buttons that follow the same rules. A file that isn't in the index is given an empty index, so that every line of it can be staged. `sigil/fonts.css` loads the fonts the editor is set in, Source Serif 4 and IBM Plex Mono; the editor's size is the font size of the element it is put in.
+Every member of `host` is optional. The versions keep the editor's text and the host's in step when an edit crosses a change made elsewhere, as [Document sync](docs/design.md#document-sync) explains.
 
-## Demo page
+The editor shows the changes between the index and the document, with buttons to stage each one, and the `changeView` setting switches to the staged changes, with buttons to unstage them. [Changes and staging](docs/design.md#changes-and-staging) gives the rules.
 
-`bun run demo` serves the demo site at http://localhost:5850: a page that hosts the editor in a browser with a host of its own, with sample documents, a stub spell-checker and an index held in memory. It builds the site again whenever the source changes. `bun run build:demo` writes the same site to `dist/demo`, which is what GitHub Pages publishes at https://rkeelan.github.io/Sigil/. The page runs under the content security policy of a VS Code webview, and fetches the grammar for a fenced block's language when a fence first names it.
-
-The page puts its editor on `window.sigil`, along with the document's text and what its host has been told, so that a test or an agent driving a browser can type into it and check the result. `demo/api.ts` lists what is there. The end-to-end tests in `e2e` drive this page with Playwright.
+`sigil/fonts.css` loads the fonts the editor is set in, Source Serif 4 and IBM Plex Mono. The editor's size is the font size of the element it is put in.
 
 ## Commands
 
@@ -62,18 +68,9 @@ bun run lint:pkg     # check that package.json pins every dependency
 bun fmt              # format; bun fmt --check checks without writing
 bun check            # type check
 bun test             # run the unit tests, with coverage
-bun run demo         # serve the demo site, building it again as the source changes
+bun run demo         # serve the demo site at http://localhost:5850, building it again as the source changes
 bun run build:demo   # build the demo site into dist/demo
 bun run test:e2e     # run the end-to-end tests against the demo site
 ```
 
-The end-to-end tests need Playwright's browser, which `bunx playwright install chromium` installs.
-
-## Releasing
-
-Sigil is released as Git tags, which a host depends on as `github:RKeelan/Sigil#vX.Y.Z`. To release a version:
-
-- Set the version in `package.json` and the `version` constant in `src/index.ts`, and merge the change.
-- Tag the merged commit on `main` as `vX.Y.Z` and push the tag.
-
-Pushing the tag runs the release workflow, which checks that the tag matches `package.json`, runs the same checks as CI, and creates a GitHub Release with generated notes.
+The end-to-end tests in `e2e` drive the demo site with Playwright, through `window.sigil`, which [`demo/api.ts`](demo/api.ts) describes. They need Playwright's browser, which `bunx playwright install chromium` installs.

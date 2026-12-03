@@ -26,6 +26,15 @@ Unit tests sit beside the code as `*.test.ts` and run against a DOM with no layo
 
 All dependencies are pinned to exact versions. Do not use version ranges (`^`, `~`, `>=`). `exact = true` in `bunfig.toml` makes `bun add` write exact versions, and `npm-package-json-lint` enforces the policy in CI. Dependabot handles upgrades.
 
+## Releasing
+
+Sigil is released as Git tags, which a host depends on as `github:RKeelan/Sigil#vX.Y.Z`. To release a version:
+
+- Set the version in `package.json` and the `version` constant in `src/index.ts`, and merge the change.
+- Tag the merged commit on `main` as `vX.Y.Z` and push the tag.
+
+Pushing the tag runs `.github/workflows/release.yml`, which runs the checks and creates the GitHub Release.
+
 ## Public repository
 
 This repository is public. Write for any developer, and refer to roles ("the developer", "the user") rather than to people. Keep working notes, agent plans and handoffs out of it, along with private information such as local paths, machine names and email addresses.
