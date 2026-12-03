@@ -77,6 +77,16 @@ const palettes: Record<Palette, Record<string, string>> = {
   },
 };
 
+/**
+ * A colour of a palette, by its custom property's name without the `--sg-` prefix, for what
+ * can't take a custom property, such as a diagram whose colours are worked out from others.
+ */
+export function colour(palette: Palette, name: string): string {
+  const value = palettes[palette][`--sg-${name}`];
+  if (!value) throw new Error(`The ${palette} palette has no colour ${name}.`);
+  return value;
+}
+
 const rule = "var(--sg-rule)";
 
 /** The margin rule: two 1px lines, 2px apart, down the inner edge of the gutter. */
@@ -272,6 +282,28 @@ const styles = EditorView.theme({
     cursor: "pointer",
   },
   ".sg-fold-open": { marginLeft: "1em" },
+
+  // Diagrams, which are drawn at their own size, centred in the column, and scaled down to fit.
+  ".sg-diagram": {
+    padding: "0.5em 1.4em 0.5em var(--sg-pad)",
+    textAlign: "center",
+    cursor: "text",
+  },
+  ".sg-diagram svg": {
+    display: "block",
+    margin: "0 auto",
+    maxWidth: "100%",
+    height: "auto",
+  },
+  // Some diagrams give their boxes a shadow that no setting turns off.
+  '.sg-diagram [filter*="drop-shadow"]': { filter: "none" },
+  ".sg-diagram-error": { textAlign: "left", color: "var(--sg-muted)" },
+  ".sg-diagram-detail": {
+    fontFamily: mono,
+    fontSize: "0.8em",
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
+  },
 
   // Tables.
   ".sg-row": {

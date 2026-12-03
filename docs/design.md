@@ -15,6 +15,7 @@ The component knows nothing about its host. Its first host is a VS Code extensio
 * Spell-check through the host, and add words through it, so that a host can use the dictionaries the user already has.
 * Offer a theme setting of Light, Dark or System, where System follows the host.
 * Show unstaged changes in the rendered view, and stage them there, a change at a time. Show staged changes in a view of their own, and unstage them there.
+* Draw a fenced block of Mermaid code as its diagram (see Diagrams).
 
 ## Line numbers
 
@@ -69,6 +70,18 @@ In construct scope, each piece of syntax belongs to one construct, and is shown 
 
 Plain text has no syntax, so a cursor in a plain word reveals nothing.
 
+## Diagrams
+
+A fenced block whose info string names `mermaid` is drawn as the diagram its code describes, by Mermaid, the library GitHub and VS Code's Markdown preview use.
+
+* The diagram is drawn in place of the block's lines, fences included, while the block's source isn't shown. Those lines are hidden as lines of syntax are (see Appearance): they have no row and no number, Up and Down stop on them, and an edit from outside the block that would change one moves the cursor onto it instead. The block is one construct, as any fenced block is, so the cursor anywhere in it shows the source, and so does a click on the diagram, which puts the cursor at the start of the code. A change in the block that is waiting to be reviewed keeps the source shown, so that the change can be read.
+* While the source is shown, the diagram is drawn below it, and drawn again as the code changes. It goes below so that a diagram that grows or shrinks as the code is typed moves only the text after it, never the line being typed on. Each drawing stays until the next is ready, so the diagram doesn't flicker.
+* Code that Mermaid can't draw is shown as "Unable to render diagram", with Mermaid's message.
+* Only a closed block at the top level of the document is drawn. A block in a list item or quote is shown as code, since its lines carry the item's indentation or the quote's marks, which a diagram drawn in their place would lose.
+* A diagram is drawn in the document's font, at the size of its text, in colours from the editor's palette, and drawn again when the palette changes. It is flat, like the rest of the document, and drawn at its own size, centred in the column, and scaled down to fit.
+* Mermaid is loaded the first time a document has a diagram to draw, as a grammar is, so that a document without one doesn't pay for it.
+* Mermaid lays a diagram out on the page, measuring its text as it goes, and styles it with a style element and style attributes. A content security policy like a VS Code webview's allows neither, and would leave the text to be measured unstyled. So while Mermaid draws, the component stands in for the page's `createElement` and `setAttribute`: a new style element gets the nonce the editor was given, and a style attribute is set through the CSS object model, which a policy leaves open to scripts. The finished SVG's styles are put on the page the same way, so a host needn't loosen its policy for diagrams.
+
 ## Host interface
 
 The host supplies everything outside the editor:
@@ -108,7 +121,7 @@ Staging can mark changes as reviewed: changes someone else made, such as a codin
 
 The repository holds a demo page: a plain web page that hosts the component in a browser, with a host of its own.
 
-* It loads sample documents chosen to exercise the hard cases: tables, nested lists, fences, front matter, long lines and a long manuscript.
+* It loads sample documents chosen to exercise the hard cases: tables, nested lists, fences, diagrams, front matter, long lines and a long manuscript.
 * Its spell-checker is a stub with a fixed word list.
 * Its Line length control offers measures from 45 to 90 characters, and the full width of the view.
 * It holds the index and `HEAD` in memory, switches between the Unstaged and Staged views, and has an Unstage all button that puts `HEAD`'s text back in the index, standing in for a host's own way of unstaging a whole file. One sample is a file that isn't in the index.
@@ -130,7 +143,7 @@ The VS Code extension is a thin wrapper: a `CustomTextEditorProvider` that shows
 * VS Code's Git extension has no public API for staging part of a file, so the extension runs `git` itself. It watches `.git/index` and `HEAD` so that staging done elsewhere reaches the view.
 * Staging requires the document to be saved, as the extension's own hunk staging does. Stage in a document with unsaved edits is refused, and the extension sends the index back so that the change is shown again. Unstaging works on the index and `HEAD` alone, so it needs no save.
 * Spell-checking runs `cspell-lib`, the engine Code Spell Checker is built on, in the extension host. It reads `cspell.json` files itself, and the extension passes in VS Code's `cSpell.*` settings (`cSpell.language`, `cSpell.import`, `cSpell.customDictionaries` with `${workspaceFolder}` resolved, `cSpell.userWords`) as overrides. "Add to dictionary" writes where Code Spell Checker would, so a word added in either editor is known to both.
-* The webview's content security policy allows scripts from the extension's own files (`webview.cspSource`), so that a language's grammar can be loaded when a fence first names it.
+* The webview's content security policy allows scripts from the extension's own files (`webview.cspSource`), so that a language's grammar, or Mermaid, can be loaded when a document first needs it.
 * The extension reports VS Code's theme as light or dark, from the `vscode-light` and `vscode-dark` classes on the webview's body, so System follows VS Code, which can itself follow the operating system.
 
 ## Open questions

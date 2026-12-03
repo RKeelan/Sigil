@@ -57,6 +57,8 @@ Every member of `host` is optional. The versions keep the editor's text and the 
 
 The editor shows the changes between the index and the document, with buttons to stage each one, and the `changeView` setting switches to the staged changes, with buttons to unstage them. [Changes and staging](docs/design.md#changes-and-staging) gives the rules.
 
+A fenced block of Mermaid code is drawn as its diagram. Mermaid, like the grammar of a fenced block's language, is loaded by a dynamic `import()` the first time a document needs it, so a host bundles the component with code splitting. [Diagrams](docs/design.md#diagrams) explains how they draw under a content security policy that allows styles only with the `nonce` option's nonce.
+
 `sigil/fonts.css` loads the fonts the editor is set in, Source Serif 4 and IBM Plex Mono. The editor's size is the font size of the element it is put in.
 
 ## Commands

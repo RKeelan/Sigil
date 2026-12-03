@@ -213,10 +213,37 @@ function enterCell(view: EditorView, target: HTMLElement): boolean {
   return true;
 }
 
+/** Puts the cursor at the start of the source of the diagram that was clicked. */
+function enterDiagram(view: EditorView, diagram: HTMLElement): boolean {
+  const pos = view.posAtDOM(diagram);
+  const tree = syntaxTree(view.state);
+  for (const side of [1, -1] as const) {
+    for (
+      let node = tree.resolveInner(pos, side);
+      node.parent;
+      node = node.parent
+    ) {
+      if (node.name !== "FencedCode") continue;
+      const fence = view.state.doc.lineAt(node.from);
+      view.dispatch({
+        selection: { anchor: Math.min(fence.to + 1, node.to) },
+      });
+      view.focus();
+      return true;
+    }
+  }
+  return false;
+}
+
 const pointer = EditorView.domEventHandlers({
   mousedown(event, view) {
     if (event.button !== 0) return false;
     const target = event.target as HTMLElement;
+    const diagram = target.closest?.<HTMLElement>(".sg-diagram");
+    if (diagram && view.dom.contains(diagram)) {
+      event.preventDefault();
+      return enterDiagram(view, diagram);
+    }
     if (target.closest?.(".sg-task") && view.dom.contains(target)) {
       const box = target.closest<HTMLElement>(".sg-task") as HTMLElement;
       if (toggleTask(view, box)) {

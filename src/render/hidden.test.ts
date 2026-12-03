@@ -8,14 +8,14 @@ import {
   hiddenLines,
   keepLineShown,
   stopOnHidden,
-  syntaxLinesIn,
+  hideableLinesIn,
 } from "./hidden.ts";
 import { livePreview, revealScope } from "./preview.ts";
 
 /** The text of each line of syntax in a document. */
 function syntaxLines(source: string): string[] {
   const doc = Text.of(source.split("\n"));
-  return syntaxLinesIn(doc, parseText(doc)).map((line) =>
+  return hideableLinesIn(doc, parseText(doc)).map((line) =>
     doc.sliceString(line.from, line.to),
   );
 }
@@ -85,6 +85,42 @@ describe("lines of syntax", () => {
   });
 });
 
+/** The diagrams in a document: the source each is drawn from, once for each of its lines. */
+function diagramLines(source: string): (string | undefined)[] {
+  const doc = Text.of(source.split("\n"));
+  return hideableLinesIn(doc, parseText(doc)).map((line) => line.diagram);
+}
+
+describe("lines of a diagram", () => {
+  test("are every line of a fenced block of Mermaid code, with the diagram's source", () => {
+    const source = "graph LR\n  A --> B";
+    expect(
+      diagramLines(`intro\n\n\`\`\`mermaid\n${source}\n\`\`\`\n\nend`),
+    ).toEqual([source, source, source, source]);
+    expect(diagramLines("~~~ Mermaid title\npie\n~~~")).toEqual([
+      "pie",
+      "pie",
+      "pie",
+    ]);
+  });
+
+  test("give each line of the source no more of its indentation than the fence has", () => {
+    expect(diagramLines("  ```mermaid\n    a\n b\n  ```")).toEqual(
+      Array(4).fill("  a\nb"),
+    );
+  });
+
+  test("leave a block that is unclosed, empty, in a container or in another language as code", () => {
+    expect(diagramLines("```mermaid\ngraph LR")).toEqual([]);
+    expect(diagramLines("```mermaid\n```")).toEqual([undefined]);
+    expect(diagramLines("- item\n\n  ```mermaid\n  graph\n  ```")).toEqual([
+      undefined,
+    ]);
+    expect(diagramLines("> ```mermaid\n> graph\n> ```")).toEqual([undefined]);
+    expect(diagramLines("```js\ngraph\n```")).toEqual([undefined]);
+  });
+});
+
 describe("hidden lines", () => {
   const code = "intro\n\n```js\nlet x;\n```\n\nend";
   const heading = "intro\n\nTitle\n=====\n\nend";
@@ -125,6 +161,18 @@ describe("hidden lines", () => {
       revealScope.of("construct"),
     ]);
     expect(hidden("", state)).toEqual([3]);
+  });
+
+  test("are a diagram's lines, which are hidden and shown together", () => {
+    const diagram = "intro\n\n```mermaid\ngraph LR\nA --> B\n```\n\nend";
+    expect(hidden(`¦${diagram}`)).toEqual([3, 4, 5, 6]);
+    expect(hidden(diagram.replace("end", "e¦nd"))).toEqual([3, 4, 5, 6]);
+    expect(hidden(diagram.replace("A -->", "A¦ -->"))).toEqual([]);
+    const state = stateOf(`¦${diagram}`, [
+      livePreview(),
+      keepLineShown.of((_state, line) => line === 5),
+    ]);
+    expect(hidden("", state)).toEqual([]);
   });
 
   test("are kept in view while something wants them shown", () => {
@@ -238,6 +286,17 @@ describe("moving up and down past a hidden line", () => {
 
   test("stops on a setext heading's underline coming up from below", () => {
     expect(stop("Title\n=====\n¦end", 2, false)).toBe("Title\n=====¦\nend");
+  });
+
+  test("stops on the edge of a diagram, inside its block", () => {
+    const diagram = "intro\n```mermaid\ngraph\n```\nend";
+    const at = diagram.indexOf("graph");
+    expect(stop(diagram.replace("end", "¦end"), at, false)).toBe(
+      "intro\n```mermaid\ngraph\n```¦\nend",
+    );
+    expect(stop(diagram.replace("intro", "¦intro"), at, true)).toBe(
+      "intro\n¦```mermaid\ngraph\n```\nend",
+    );
   });
 
   test("stops on a fenced quote's fences", () => {

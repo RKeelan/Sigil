@@ -47,6 +47,7 @@
     "@fontsource/ibm-plex-mono": "5.3.0",
     "@lezer/common": "1.5.6",
     "@lezer/highlight": "1.2.5",
-    "@lezer/markdown": "1.8.1"
+    "@lezer/markdown": "1.8.1",
+    "mermaid": "12.4.1"
   }
 }

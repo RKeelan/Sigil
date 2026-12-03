@@ -3,6 +3,7 @@ import changesHead from "./samples/changes.head.md" with { type: "text" };
 import changesIndex from "./samples/changes.index.md" with { type: "text" };
 import changes from "./samples/changes.md" with { type: "text" };
 import code from "./samples/code.md" with { type: "text" };
+import diagrams from "./samples/diagrams.md" with { type: "text" };
 import frontMatter from "./samples/front-matter.md" with { type: "text" };
 import lists from "./samples/lists.md" with { type: "text" };
 import longCode from "./samples/long-code.md" with { type: "text" };
@@ -73,6 +74,7 @@ export const samples: Sample[] = [
   { name: "lists", title: "Lists", text: lists },
   { name: "tables", title: "Tables", text: tables },
   { name: "code", title: "Code", text: code },
+  { name: "diagrams", title: "Diagrams", text: diagrams },
   { name: "front-matter", title: "Front matter", text: frontMatter },
   { name: "long-lines", title: "Long lines", text: longLines },
   { name: "long-code", title: "Long code", text: longCode },
