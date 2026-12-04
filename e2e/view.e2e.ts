@@ -260,10 +260,9 @@ test("clicking a table shows the whole table's source", async ({ demo }) => {
   await demo.page.locator(".sg-cell", { hasText: "2" }).click();
   await expect(demo.page.locator(".sg-row")).toHaveCount(0);
   await expect(demo.page.locator(".sg-table-source")).toHaveCount(3);
-  const head = await demo.page.evaluate(
-    () => window.sigil.editor.view.state.selection.main.head,
+  expect(await demo.head()).toBe(
+    "intro\n\n| a | b |\n|---|---|\n| 1 | ".length,
   );
-  expect(head).toBe("intro\n\n| a | b |\n|---|---|\n| 1 | ".length);
   await demo.cursor(0);
   await expect(demo.page.locator(".sg-row")).toHaveCount(3);
 });

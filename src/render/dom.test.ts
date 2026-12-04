@@ -1,22 +1,15 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { Text } from "@codemirror/state";
-import { frontMatterEnd, parseText } from "../markdown/parser.ts";
-import { loadLanguages } from "../testing.ts";
-import { estimate } from "./measure.ts";
+import { loadLanguages, sourceOf } from "../testing.ts";
 import { renderLines, widgetDOM } from "./dom.ts";
 
 beforeAll(() => loadLanguages("js"));
 
 /** The lines of a text rendered with no syntax shown, as HTML. */
 function html(source: string): string[] {
-  const doc = Text.of(source.split("\n"));
-  const src = {
-    doc,
-    tree: parseText(doc),
-    frontMatterTo: frontMatterEnd(doc),
-    measure: estimate,
-  };
-  return renderLines(src, 1, doc.lines, document).map((line) => line.outerHTML);
+  const src = sourceOf(source);
+  return renderLines(src, 1, src.doc.lines, document).map(
+    (line) => line.outerHTML,
+  );
 }
 
 describe("renderLines", () => {
@@ -113,14 +106,7 @@ describe("renderLines", () => {
   });
 
   test("renders only the lines asked for", () => {
-    const doc = Text.of(["*a*", "*b*", "*c*"]);
-    const src = {
-      doc,
-      tree: parseText(doc),
-      frontMatterTo: 0,
-      measure: estimate,
-    };
-    const lines = renderLines(src, 2, 2, document);
+    const lines = renderLines(sourceOf("*a*\n*b*\n*c*"), 2, 2, document);
     expect(lines.map((line) => line.textContent)).toEqual(["b"]);
   });
 });

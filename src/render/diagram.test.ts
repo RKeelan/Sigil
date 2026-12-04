@@ -219,9 +219,21 @@ describe("the drawings kept", () => {
     for (let i = 0; i <= 64; i++)
       await drawing(`graph ${i}`, "light", 16, document, undefined);
     const count = sources.length;
-    await drawing("graph 64", "light", 16, document, undefined);
+    const draw = (source: string) =>
+      drawing(source, "light", 16, document, undefined);
+    await draw("graph 64");
     expect(sources.length).toBe(count);
-    await drawing("graph 0", "light", 16, document, undefined);
+    // Drawing "graph 0" again puts out "graph 1", the oldest.
+    await draw("graph 0");
     expect(sources.length).toBe(count + 1);
+    // Reading "graph 2" makes it the newest, so "graph 65" puts out "graph 3" in its place.
+    await draw("graph 2");
+    expect(sources.length).toBe(count + 1);
+    await draw("graph 65");
+    expect(sources.length).toBe(count + 2);
+    await draw("graph 2");
+    expect(sources.length).toBe(count + 2);
+    await draw("graph 3");
+    expect(sources.length).toBe(count + 3);
   });
 });

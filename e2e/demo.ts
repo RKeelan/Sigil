@@ -1,5 +1,15 @@
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test as base, expect, type Page } from "@playwright/test";
 import type {} from "../demo/api.ts";
+
+/** The directory that holds the demo's sample documents. */
+export const samples = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "demo",
+  "samples",
+);
 
 /** The demo page with one sample loaded, and the things the tests do to it. */
 export class DemoPage {
@@ -54,32 +64,67 @@ export class DemoPage {
     await this.cursor(at + text.length);
   }
 
+  /** Where the cursor is in the document. */
+  head(): Promise<number> {
+    return this.page.evaluate(
+      () => window.sigil.editor.view.state.selection.main.head,
+    );
+  }
+
+  /** The number of the line the cursor is on. */
+  cursorLine(): Promise<number> {
+    return this.page.evaluate(() => {
+      const { state } = window.sigil.editor.view;
+      return state.doc.lineAt(state.selection.main.head).number;
+    });
+  }
+
+  /** The line numbers the gutter shows, without its spacer. */
+  async numbers(): Promise<string[]> {
+    const shown = await this.page
+      .locator(".sg-numbers .cm-gutterElement")
+      .allTextContents();
+    return shown.slice(1).filter((text) => text !== "");
+  }
+
   /** The rendered line that holds some text. */
   line(text: string) {
     return this.page.locator(".cm-line", { hasText: text }).first();
   }
 
   /**
-   * The colour painted at a point of the page, as `rgb(r, g, b)`. The pixel is decoded in a blank
-   * page of its own, so that the demo page's content security policy doesn't apply to it.
+   * The pixels of a screenshot, four bytes (red, green, blue, alpha) to a pixel, row by row. The
+   * image is decoded in a blank page of its own, so that the demo page's content security policy
+   * doesn't apply to it.
    */
-  async colourAt(x: number, y: number): Promise<string> {
-    const png = await this.page.screenshot({
-      clip: { x: Math.round(x), y: Math.round(y), width: 1, height: 1 },
-    });
+  async pixels(
+    png: Buffer,
+  ): Promise<{ width: number; height: number; data: number[] }> {
     const blank = await this.page.context().newPage();
     try {
-      return await blank.evaluate(async (data) => {
-        const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-        const bitmap = await createImageBitmap(new Blob([bytes]));
-        const context = new OffscreenCanvas(1, 1).getContext("2d");
+      return await blank.evaluate(async (base64) => {
+        const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+        const bitmap = await createImageBitmap(
+          new Blob([bytes], { type: "image/png" }),
+        );
+        const { width, height } = bitmap;
+        const context = new OffscreenCanvas(width, height).getContext("2d");
         context?.drawImage(bitmap, 0, 0);
-        const [r, g, b] = context?.getImageData(0, 0, 1, 1).data ?? [];
-        return `rgb(${r}, ${g}, ${b})`;
+        const data = context?.getImageData(0, 0, width, height).data ?? [];
+        return { width, height, data: [...data] };
       }, png.toString("base64"));
     } finally {
       await blank.close();
     }
+  }
+
+  /** The colour painted at a point of the page, as `rgb(r, g, b)`. */
+  async colourAt(x: number, y: number): Promise<string> {
+    const png = await this.page.screenshot({
+      clip: { x: Math.round(x), y: Math.round(y), width: 1, height: 1 },
+    });
+    const [r, g, b] = (await this.pixels(png)).data;
+    return `rgb(${r}, ${g}, ${b})`;
   }
 
   /** Fails if the page logged an error or broke its content security policy. */

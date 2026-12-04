@@ -150,9 +150,23 @@ describe("in the editor", () => {
 
   test("places marks by where the text has moved to while it was being checked", async () => {
     const config = checker();
-    const { view: editor } = open("a wrod\n\nteh end", config);
-    editor.dispatch({ changes: { from: 0, insert: "new line\n\n" } });
+    let answer: (found: Misspelling[]) => void = () => {};
+    const { view: editor } = open("a wrod\n\nteh end", {
+      ...config,
+      check: (text) => {
+        config.asked.push(text);
+        return new Promise((resolve) => {
+          answer = resolve;
+        });
+      },
+    });
     await tick();
+    expect(config.asked).toEqual(["a wrod\n\nteh end"]);
+    editor.dispatch({ changes: { from: 0, insert: "new line\n\n" } });
+    answer([
+      { from: 2, to: 6 },
+      { from: 8, to: 11 },
+    ]);
     await tick();
     expect(words(editor)).toEqual(["wrod", "teh"]);
   });
@@ -216,6 +230,11 @@ describe("in the editor", () => {
     click();
     expect(editor.dom.querySelector(".sg-menu")).not.toBeNull();
     editor.dispatch({ changes: { from: 4, insert: "!" } });
+    expect(editor.dom.querySelector(".sg-menu")).toBeNull();
+    await tick();
+    click();
+    expect(editor.dom.querySelector(".sg-menu")).not.toBeNull();
+    editor.destroy();
     expect(editor.dom.querySelector(".sg-menu")).toBeNull();
   });
 

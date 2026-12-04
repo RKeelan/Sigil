@@ -51,6 +51,7 @@ editor.applyEdit(changes, version); // the host's text changed outside the edito
 editor.setText(text, version); // or start again from the host's text
 editor.setChanges({ index, head }); // the index and HEAD texts to show changes against
 editor.setHostTheme("dark"); // what the System theme follows
+editor.recheckSpelling(); // check the spelling again, as after the dictionary changes
 ```
 
 Every member of `host` is optional. The versions keep the editor's text and the host's in step when an edit crosses a change made elsewhere, as [Document sync](docs/design.md#document-sync) explains.

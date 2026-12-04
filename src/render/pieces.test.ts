@@ -1,8 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { Text } from "@codemirror/state";
-import { frontMatterEnd, loadGrammars, parseText } from "../markdown/parser.ts";
-import { loadLanguages } from "../testing.ts";
-import { estimate } from "./measure.ts";
+import { loadGrammars } from "../markdown/parser.ts";
+import { loadLanguages, sourceOf } from "../testing.ts";
 import { buildPieces, type Piece, type Reveal } from "./pieces.ts";
 
 beforeAll(() => loadLanguages("js", "ts", "python", "sh", "diff"));
@@ -11,19 +10,8 @@ const everything: Reveal = () => true;
 
 /** The pieces for a text, each written as a short string. */
 function pieces(source: string, reveal?: Reveal): string[] {
-  const doc = Text.of(source.split("\n"));
-  const built = buildPieces(
-    {
-      doc,
-      tree: parseText(doc),
-      frontMatterTo: frontMatterEnd(doc),
-      measure: estimate,
-    },
-    0,
-    doc.length,
-    reveal,
-  );
-  return built.map(describePiece);
+  const src = sourceOf(source);
+  return buildPieces(src, 0, src.doc.length, reveal).map(describePiece);
 }
 
 function describePiece(piece: Piece): string {
@@ -251,16 +239,12 @@ describe("blocks", () => {
 describe("code in a fenced block", () => {
   /** The highlighted tokens of a text, each with its text. */
   function tokens(source: string, from = 0, to = source.length): string[] {
-    const doc = Text.of(source.split("\n"));
-    return buildPieces(
-      { doc, tree: parseText(doc), frontMatterTo: 0, measure: estimate },
-      from,
-      to,
-    )
+    const src = sourceOf(source);
+    return buildPieces(src, from, to)
       .filter((piece) => piece.kind === "mark" && piece.cls.includes("sg-tok"))
       .map((piece) =>
         piece.kind === "mark"
-          ? `${doc.sliceString(piece.from, piece.to)} ${piece.cls}`
+          ? `${src.doc.sliceString(piece.from, piece.to)} ${piece.cls}`
           : "",
       );
   }
@@ -353,12 +337,8 @@ describe("tables", () => {
   });
 
   test("give every row the same columns", () => {
-    const doc = Text.of(table.split("\n"));
-    const rows = buildPieces(
-      { doc, tree: parseText(doc), frontMatterTo: 0, measure: estimate },
-      0,
-      doc.length,
-    ).flatMap((piece) =>
+    const src = sourceOf(table);
+    const rows = buildPieces(src, 0, src.doc.length).flatMap((piece) =>
       piece.kind === "widget" && piece.spec.type === "row" ? [piece.spec] : [],
     );
     expect(rows.length).toBe(4);
@@ -372,24 +352,22 @@ describe("tables", () => {
   });
 
   test("measure their cells when they can", () => {
-    const doc = Text.of(table.split("\n"));
+    const src = sourceOf(table);
     const measured: string[] = [];
     buildPieces(
       {
-        doc,
-        tree: parseText(doc),
-        frontMatterTo: 0,
+        ...src,
         measure: (text, style) => {
           measured.push(`${text}${style.bold ? ":bold" : ""}`);
           return 3;
         },
       },
       0,
-      doc.length,
+      src.doc.length,
     );
     expect(measured).toContain("a:bold");
     expect(measured).toContain("22");
-    expect(measured).not.toContain("*");
+    expect(measured.some((text) => text.includes("*"))).toBe(false);
   });
 
   test("show their source as a whole", () => {
@@ -500,12 +478,7 @@ describe("lists and quotes", () => {
 });
 
 test("only the lines asked for are worked out", () => {
-  const doc = Text.of(["*a*", "*b*", "*c*"]);
-  const built = buildPieces(
-    { doc, tree: parseText(doc), frontMatterTo: 0, measure: estimate },
-    5,
-    5,
-  );
+  const built = buildPieces(sourceOf("*a*\n*b*\n*c*"), 5, 5);
   expect(built.map(describePiece)).toEqual([
     "mark 4-7 sg-em",
     "hide 4-5",

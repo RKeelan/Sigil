@@ -1,26 +1,10 @@
-import { type DemoPage, expect, test } from "./demo.ts";
+import { expect, test } from "./demo.ts";
 
 // A fenced block of Mermaid code is drawn as a diagram in place of its source, until the cursor
 // is in the block, which shows the source with the diagram below it.
 
 const flowchart = "```mermaid\nflowchart LR\n    A[Start] --> B[Stop]\n```";
 const doc = `intro\n\n${flowchart}\n\nend\n`;
-
-/** The number of the line the cursor is on. */
-function cursorLine(demo: DemoPage): Promise<number> {
-  return demo.page.evaluate(() => {
-    const { state } = window.sigil.editor.view;
-    return state.doc.lineAt(state.selection.main.head).number;
-  });
-}
-
-/** The line numbers the gutter shows, without its spacer. */
-async function numbers(demo: DemoPage): Promise<string[]> {
-  const shown = await demo.page
-    .locator(".sg-numbers .cm-gutterElement")
-    .allTextContents();
-  return shown.slice(1).filter((text) => text !== "");
-}
 
 test("draws each diagram in the sample in place of its source", async ({
   demo,
@@ -112,7 +96,7 @@ test("leaves a diagram's lines out of the numbering", async ({ demo }) => {
   await demo.open("basics");
   await demo.setText(doc, 0);
   await expect(demo.page.locator(".sg-diagram svg")).toBeVisible();
-  expect(await numbers(demo)).toEqual(["1", "2", "7", "8", "9"]);
+  expect(await demo.numbers()).toEqual(["1", "2", "7", "8", "9"]);
 });
 
 test("shows a diagram's source when it is clicked, with the diagram below it", async ({
@@ -123,7 +107,7 @@ test("shows a diagram's source when it is clicked, with the diagram below it", a
   const diagram = demo.page.locator(".sg-diagram");
   await expect(diagram.locator("svg")).toBeVisible();
   await diagram.click();
-  expect(await cursorLine(demo)).toBe(4);
+  expect(await demo.cursorLine()).toBe(4);
   await expect(demo.line("flowchart LR")).toBeVisible();
   await expect(demo.page.locator(".sg-code-line")).toHaveCount(4);
   const source = await demo.line("A[Start]").boundingBox();
@@ -149,12 +133,12 @@ test("stops Up and Down on a diagram, showing its source", async ({ demo }) => {
   await demo.setText(doc, 0);
   await demo.page.keyboard.press("ArrowDown");
   await demo.page.keyboard.press("ArrowDown");
-  expect(await cursorLine(demo)).toBe(3);
+  expect(await demo.cursorLine()).toBe(3);
   await expect(demo.line("flowchart LR")).toBeVisible();
   await demo.cursorAfter("end");
   await demo.page.keyboard.press("ArrowUp");
   await demo.page.keyboard.press("ArrowUp");
-  expect(await cursorLine(demo)).toBe(6);
+  expect(await demo.cursorLine()).toBe(6);
   await expect(demo.line("flowchart LR")).toBeVisible();
 });
 

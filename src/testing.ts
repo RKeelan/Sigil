@@ -4,10 +4,56 @@ import {
   type Extension,
   type SelectionRange,
   type StateCommand,
+  Text,
 } from "@codemirror/state";
+import { type Options, Sigil } from "./editor.ts";
 import { fenceLanguage } from "./markdown/languages.ts";
-import { markdownLanguage } from "./markdown/parser.ts";
+import {
+  frontMatterEnd,
+  markdownLanguage,
+  parseText,
+} from "./markdown/parser.ts";
+import { estimate } from "./render/measure.ts";
+import type { Source } from "./render/pieces.ts";
 import { type Misspelling, misspellings } from "./spell.ts";
+
+let opened: Sigil | null = null;
+
+/** Opens an editor on a text, in the page's body, for `closeSigil` to close. */
+export function openSigil(text: string, options: Partial<Options> = {}): Sigil {
+  opened = new Sigil({ parent: document.body, text, ...options });
+  return opened;
+}
+
+/** Closes the editor `openSigil` last opened and empties the page. */
+export function closeSigil(): void {
+  opened?.destroy();
+  opened = null;
+  document.body.innerHTML = "";
+}
+
+/** A text as the renderer reads it: its document, syntax tree and front matter. */
+export function sourceOf(text: string): Source {
+  const doc = Text.of(text.split("\n"));
+  return {
+    doc,
+    tree: parseText(doc),
+    frontMatterTo: frontMatterEnd(doc),
+    measure: estimate,
+  };
+}
+
+/**
+ * A seeded generator, so that a failure can be reproduced: each call steps it and returns the
+ * new seed, a number below 2³¹.
+ */
+export function seeded(seed: number): () => number {
+  let value = seed;
+  return () => {
+    value = (value * 1103515245 + 12345) % 2147483648;
+    return value;
+  };
+}
 
 /** Loads the grammars of the languages fences name, so that their code is parsed at once. */
 export async function loadLanguages(...names: string[]): Promise<void> {

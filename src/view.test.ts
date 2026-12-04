@@ -1,25 +1,15 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { type Block, blockKey } from "./changes/model.ts";
 import { applyChange, shownChanges } from "./changes/view.ts";
-import { type Host, type Options, Sigil } from "./editor.ts";
+import type { Host, Sigil } from "./editor.ts";
 import { foldedFrontMatter } from "./frontmatter.ts";
 import { measureIn, remeasure } from "./render/measure.ts";
+import { closeSigil, openSigil } from "./testing.ts";
 
 // These tests look at what the editor draws. The DOM they run against lays nothing out, so they
 // check structure and leave sizes and positions to the end-to-end tests.
 
-let editor: Sigil | null = null;
-
-function open(text: string, options: Partial<Options> = {}): Sigil {
-  editor = new Sigil({ parent: document.body, text, ...options });
-  return editor;
-}
-
-afterEach(() => {
-  editor?.destroy();
-  editor = null;
-  document.body.innerHTML = "";
-});
+afterEach(closeSigil);
 
 /** The text of each line the editor has drawn. */
 function drawn(sigil: Sigil): string[] {
@@ -37,7 +27,7 @@ function mousedown(element: Element | null | undefined) {
 
 describe("live preview", () => {
   test("shows the syntax of the cursor's line only", () => {
-    const sigil = open("# Title\n\nsome *text*\n\n- item");
+    const sigil = openSigil("# Title\n\nsome *text*\n\n- item");
     expect(drawn(sigil)).toEqual(["# Title", "", "some text", "", "– item"]);
     sigil.view.dispatch({ selection: { anchor: 12 } });
     expect(drawn(sigil)).toEqual(["Title", "", "some *text*", "", "– item"]);
@@ -46,13 +36,13 @@ describe("live preview", () => {
   });
 
   test("shows the lines a selection touches", () => {
-    const sigil = open("*a*\n*b*\n*c*");
+    const sigil = openSigil("*a*\n*b*\n*c*");
     sigil.view.dispatch({ selection: { anchor: 5, head: 9 } });
     expect(drawn(sigil)).toEqual(["a", "*b*", "*c*"]);
   });
 
   test("draws a table a row per line, and shows its source as a whole", () => {
-    const sigil = open("intro\n\n| a | b |\n|---|---|\n| 1 | 2 |");
+    const sigil = openSigil("intro\n\n| a | b |\n|---|---|\n| 1 | 2 |");
     const rows = sigil.view.contentDOM.querySelectorAll(".sg-row");
     expect(rows.length).toBe(3);
     expect(rows[1]?.classList.contains("sg-row-delimiter")).toBe(true);
@@ -67,7 +57,7 @@ describe("live preview", () => {
   });
 
   test("leaves out lines of syntax until the cursor is in their construct", () => {
-    const sigil = open("intro\n\nTitle\n===\n\n```\ncode\n```\n\nend");
+    const sigil = openSigil("intro\n\nTitle\n===\n\n```\ncode\n```\n\nend");
     expect(drawn(sigil)).toEqual(["intro", "", "Title", "", "code", "", "end"]);
     sigil.view.dispatch({ selection: { anchor: 9 } });
     expect(drawn(sigil)).toEqual([
@@ -95,7 +85,7 @@ describe("live preview", () => {
   });
 
   test("ticks a task when its box is clicked", () => {
-    const sigil = open("intro\n\n- [ ] task");
+    const sigil = openSigil("intro\n\n- [ ] task");
     mousedown(sigil.view.contentDOM.querySelector(".sg-task"));
     expect(sigil.text).toBe("intro\n\n- [x] task");
     mousedown(sigil.view.contentDOM.querySelector(".sg-task"));
@@ -103,7 +93,7 @@ describe("live preview", () => {
   });
 
   test("keeps the shown lines as they are while a mouse button is down", () => {
-    const sigil = open("*a*\n\n*b*");
+    const sigil = openSigil("*a*\n\n*b*");
     mousedown(sigil.view.contentDOM.querySelector(".cm-line"));
     sigil.view.dispatch({ selection: { anchor: 6 } });
     expect(drawn(sigil)).toEqual(["*a*", "", "b"]);
@@ -112,22 +102,26 @@ describe("live preview", () => {
   });
 
   test("keeps the shown lines through an edit while a mouse button is down", () => {
-    const sigil = open("*a*\n\n*b*");
+    const sigil = openSigil("*a*\n\n*b*");
     mousedown(sigil.view.contentDOM.querySelector(".cm-line"));
     sigil.view.dispatch({ changes: { from: 0, insert: "x" } });
     expect(drawn(sigil)).toEqual(["x*a*", "", "b"]);
   });
 
   test("draws a picture in place of its source", () => {
-    const sigil = open("intro\n\n![alt](pic.png)");
+    const sigil = openSigil("intro\n\n![alt](pic.png)");
     const image = sigil.view.contentDOM.querySelector("img.sg-image");
     expect(image?.getAttribute("src")).toBe("pic.png");
+    // The editor measures again once the picture's size is known, or it has failed to load.
+    const measure = spyOn(sigil.view, "requestMeasure");
     image?.dispatchEvent(new Event("load"));
+    expect(measure).toHaveBeenCalledTimes(1);
     image?.dispatchEvent(new Event("error"));
+    expect(measure).toHaveBeenCalledTimes(2);
   });
 
   test("measures text, and notices when the font changes", () => {
-    const sigil = open("text");
+    const sigil = openSigil("text");
     const measure = measureIn(sigil.view);
     const plain = { bold: false, italic: false, code: false };
     expect(measure("abcd", plain)).toBeGreaterThan(0);
@@ -142,15 +136,20 @@ describe("live preview", () => {
 });
 
 describe("live preview, revealing constructs", () => {
-  /** What the editor draws with the cursor at the `¦` in a text. */
-  function at(marked: string): string[] {
-    editor?.destroy();
+  /** An editor on a text, with the cursor at the `¦` in it. */
+  function openAt(marked: string): Sigil {
+    closeSigil();
     const anchor = marked.indexOf("¦");
-    const sigil = open(marked.replace("¦", ""), {
+    const sigil = openSigil(marked.replace("¦", ""), {
       settings: { reveal: "construct" },
     });
     sigil.view.dispatch({ selection: { anchor } });
-    return drawn(sigil);
+    return sigil;
+  }
+
+  /** What the editor draws with the cursor at the `¦` in a text. */
+  function at(marked: string): string[] {
+    return drawn(openAt(marked));
   }
 
   test("shows the syntax of the span the cursor is in, and no other", () => {
@@ -197,8 +196,7 @@ describe("live preview, revealing constructs", () => {
     expect(at("- [ ] ta¦sk")[0]?.trim()).toBe("task");
     expect(at("- [ ]¦ task")[0]?.trim()).toBe("[ ] task");
     const quoteShown = (marked: string) => {
-      at(marked);
-      const mark = editor?.view.contentDOM.querySelector(".sg-quote");
+      const mark = openAt(marked).view.contentDOM.querySelector(".sg-quote");
       return mark?.classList.contains("sg-syntax");
     };
     expect(quoteShown("> quo¦te")).toBe(false);
@@ -215,7 +213,7 @@ describe("live preview, revealing constructs", () => {
   });
 
   test("changes from revealing lines while the editor is open", () => {
-    const sigil = open("some *text* here");
+    const sigil = openSigil("some *text* here");
     sigil.view.dispatch({ selection: { anchor: 1 } });
     expect(drawn(sigil)).toEqual(["some *text* here"]);
     sigil.setSettings({ reveal: "construct" });
@@ -225,7 +223,7 @@ describe("live preview, revealing constructs", () => {
   });
 
   test("keeps what it shows as it is while a mouse button is down", () => {
-    const sigil = open("*a* *b*", { settings: { reveal: "construct" } });
+    const sigil = openSigil("*a* *b*", { settings: { reveal: "construct" } });
     sigil.view.dispatch({ selection: { anchor: 1 } });
     mousedown(sigil.view.contentDOM.querySelector(".cm-line"));
     sigil.view.dispatch({ selection: { anchor: 5 } });
@@ -244,11 +242,11 @@ describe("line numbers", () => {
     );
 
   test("number source lines, after a spacer three digits wide", () => {
-    expect(numbers(open("a\nb\nc"))).toEqual(["000", "1", "2", "3"]);
+    expect(numbers(openSigil("a\nb\nc"))).toEqual(["000", "1", "2", "3"]);
   });
 
   test("skip the lines of syntax that are left out", () => {
-    const sigil = open("Title\n===\n\n```\ncode\n```\nend");
+    const sigil = openSigil("Title\n===\n\n```\ncode\n```\nend");
     sigil.view.dispatch({ selection: { anchor: sigil.view.state.doc.length } });
     expect(numbers(sigil).slice(1)).toEqual(["1", "3", "5", "7"]);
     sigil.view.dispatch({ selection: { anchor: 20 } });
@@ -256,7 +254,7 @@ describe("line numbers", () => {
   });
 
   test("widen for a longer number and never narrow", () => {
-    const sigil = open("a");
+    const sigil = openSigil("a");
     sigil.setText(`${"x\n".repeat(999)}x`);
     expect(numbers(sigil)[0]).toBe("0000");
     sigil.setText("a");
@@ -268,7 +266,7 @@ describe("front matter", () => {
   const text = "---\ntitle: x\n---\n\nbody";
 
   test("is folded behind a row that names its lines", () => {
-    const sigil = open(text);
+    const sigil = openSigil(text);
     expect(foldedFrontMatter(sigil.view.state)).toEqual({ from: 0, to: 16 });
     const fold = sigil.view.contentDOM.querySelector(".sg-fold");
     expect(fold?.textContent).toBe("Front matter (lines 1–3)");
@@ -276,7 +274,7 @@ describe("front matter", () => {
   });
 
   test("opens when its fold is clicked, and folds again from its button", () => {
-    const sigil = open(text);
+    const sigil = openSigil(text);
     mousedown(sigil.view.contentDOM.querySelector(".sg-fold"));
     expect(foldedFrontMatter(sigil.view.state)).toBeNull();
     expect(drawn(sigil).slice(0, 3)).toEqual([
@@ -291,17 +289,17 @@ describe("front matter", () => {
   });
 
   test("opens when it is edited, or the cursor is put in it", () => {
-    const edited = open(text);
+    const edited = openSigil(text);
     edited.view.dispatch({ changes: { from: 4, insert: "sub" } });
     expect(foldedFrontMatter(edited.view.state)).toBeNull();
     edited.destroy();
-    const entered = open(text);
+    const entered = openSigil(text);
     entered.view.dispatch({ selection: { anchor: 6 } });
     expect(foldedFrontMatter(entered.view.state)).toBeNull();
   });
 
   test("stays folded for edits and cursors elsewhere", () => {
-    const sigil = open(text);
+    const sigil = openSigil(text);
     sigil.view.dispatch({
       changes: { from: 18, insert: "more " },
       selection: { anchor: 20 },
@@ -310,7 +308,9 @@ describe("front matter", () => {
   });
 
   test("is not folded where there is none", () => {
-    expect(foldedFrontMatter(open("---\nnot closed").view.state)).toBeNull();
+    expect(
+      foldedFrontMatter(openSigil("---\nnot closed").view.state),
+    ).toBeNull();
   });
 });
 
@@ -319,7 +319,7 @@ describe("changes", () => {
   const text = "one\ntwo more words here to keep\nmiddle\nfour\nfive\n";
 
   function review(host: Host = {}): Sigil {
-    const sigil = open(text, { host });
+    const sigil = openSigil(text, { host });
     sigil.setChanges({ index });
     return sigil;
   }
@@ -374,7 +374,7 @@ describe("changes", () => {
   });
 
   test("marks an edit within a line that has lines put in beside it", () => {
-    const sigil = open("a\naway for four years\n\nnew line\nb");
+    const sigil = openSigil("a\naway for four years\n\nnew line\nb");
     sigil.setChanges({ index: "a\naway for three years\nb" });
     const content = sigil.view.contentDOM;
     expect(content.querySelector(".sg-deleted")?.textContent).toBe("three");
@@ -386,7 +386,7 @@ describe("changes", () => {
   });
 
   test("gives a change one button, on the removed lines above its edited line", () => {
-    const sigil = open("a\nthe slow brown fox\nb");
+    const sigil = openSigil("a\nthe slow brown fox\nb");
     sigil.setChanges({ index: "a\ngone entirely\nthe quick brown fox\nb" });
     const removed = sigil.view.contentDOM.querySelector(".sg-removed");
     expect(removed?.textContent).toBe("gone entirely");
@@ -395,7 +395,7 @@ describe("changes", () => {
   });
 
   test("works out again only the changes an edit or a staging touches", () => {
-    const sigil = open("A\n\nb\n\nC\n\nD");
+    const sigil = openSigil("A\n\nb\n\nC\n\nD");
     sigil.setChanges({ index: "a\n\nb\n\nc\n\nd" });
     const before = shownChanges(sigil.view.state);
     expect(before.length).toBe(3);
@@ -413,7 +413,7 @@ describe("changes", () => {
 
   test("draws an edit to a table row as the old row above the new", () => {
     const table = "| a | b |\n|---|---|\n| 1 | 2 |";
-    const sigil = open(`intro\n\n${table}`);
+    const sigil = openSigil(`intro\n\n${table}`);
     sigil.setChanges({ index: `intro\n\n${table.replace("2", "9")}` });
     const removed = sigil.view.contentDOM.querySelector(".sg-removed");
     expect(removed?.querySelector(".sg-row")?.textContent).toBe("19");
@@ -460,7 +460,7 @@ describe("changes", () => {
 
   test("stages only the selected lines of a change", () => {
     const indexes: string[] = [];
-    const sigil = open("a\nx\ny\nz\n", {
+    const sigil = openSigil("a\nx\ny\nz\n", {
       host: { setIndex: (value) => indexes.push(value) },
     });
     sigil.setChanges({ index: "a\nz\n" });
@@ -477,7 +477,7 @@ describe("changes", () => {
 
   test("stages lines taken out when the selection runs across them", () => {
     const indexes: string[] = [];
-    const sigil = open("a\nb\nc\n", {
+    const sigil = openSigil("a\nb\nc\n", {
       host: { setIndex: (value) => indexes.push(value) },
     });
     sigil.setChanges({ index: "a\ngone\nb\nc\n" });
@@ -513,7 +513,7 @@ describe("changes", () => {
   });
 
   test("puts lines taken from the end below the last line", () => {
-    const sigil = open("one");
+    const sigil = openSigil("one");
     sigil.setChanges({ index: "one\ntwo" });
     const removed = sigil.view.contentDOM.querySelector(".sg-removed");
     expect(removed?.textContent).toBe("two");
@@ -523,7 +523,7 @@ describe("changes", () => {
 
   test("keeps a line of syntax in view while a change to it is waiting", () => {
     const source = "```js\nlet x;\n```\n\nend";
-    const sigil = open(source);
+    const sigil = openSigil(source);
     sigil.view.dispatch({ selection: { anchor: source.length } });
     expect(drawn(sigil)).toEqual(["js", "let x;", "", "end"]);
     sigil.setChanges({ index: source.replace("\n```\n", "\n~~~\n") });
@@ -537,7 +537,7 @@ describe("changes", () => {
 
   test("keeps the front matter open while a change in it is waiting", () => {
     const source = "---\na: 1\n---\n\nbody";
-    const sigil = open(source);
+    const sigil = openSigil(source);
     expect(foldedFrontMatter(sigil.view.state)).not.toBeNull();
     sigil.setChanges({ index: source.replace("1", "2") });
     expect(foldedFrontMatter(sigil.view.state)).toBeNull();
@@ -552,7 +552,7 @@ describe("staged view", () => {
   const text = "a\nx\ny\nz\nworking\n";
 
   function staged(setIndex?: (text: string) => void): Sigil {
-    const sigil = open(text, { host: { setIndex } });
+    const sigil = openSigil(text, { host: { setIndex } });
     sigil.setChanges({ index, head });
     sigil.setSettings({ changeView: "staged" });
     return sigil;
@@ -571,7 +571,7 @@ describe("staged view", () => {
   });
 
   test("needs HEAD's text", () => {
-    const sigil = open(text);
+    const sigil = openSigil(text);
     sigil.setChanges({ index });
     sigil.setSettings({ changeView: "staged" });
     expect(sigil.changeView).toBe("unstaged");
@@ -624,7 +624,7 @@ describe("staged view", () => {
 
   test("offers a file that isn't in the index for staging, line by line", () => {
     const indexes: string[] = [];
-    const sigil = open("first\nsecond\n", {
+    const sigil = openSigil("first\nsecond\n", {
       host: { setIndex: (value) => indexes.push(value) },
     });
     sigil.setChanges({ index: "", head: "" });

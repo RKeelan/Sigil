@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { undo } from "@codemirror/commands";
 import { Sigil, type TextChange } from "./editor.ts";
+import { seeded } from "./testing.ts";
 
 /**
  * A host that holds the document, as VS Code does, and that gets the editor's edits and sends
@@ -202,11 +203,8 @@ describe("the host's text", () => {
   test.each([1, 2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47])(
     "stays in step through random crossed edits (seed %d)",
     (start) => {
-      let seed = start;
-      const random = (n: number) => {
-        seed = (seed * 1103515245 + 12345) % 2147483648;
-        return seed % n;
-      };
+      const next = seeded(start);
+      const random = (n: number) => next() % n;
       const fake = open("The quick brown fox\njumps over\nthe lazy dog.");
       for (let step = 0; step < 400; step++) {
         const choice = random(5);
@@ -272,35 +270,5 @@ describe("the host", () => {
     expect(fake.editor.text).toBe("fresh");
     expect(fake.editor.version).toBe(5);
     expect(fake.editor.confirmEdit(1)).toBe(false);
-  });
-});
-
-describe("keys the editor handles", () => {
-  test("go no further than the editor", () => {
-    const fake = open("one");
-    const reached: string[] = [];
-    const listener = (event: KeyboardEvent) => reached.push(event.key);
-    window.addEventListener("keydown", listener);
-    try {
-      for (const [key, shiftKey] of [
-        ["z", false],
-        ["y", false],
-        ["z", true],
-        ["q", false],
-      ] as const) {
-        fake.editor.view.contentDOM.dispatchEvent(
-          new KeyboardEvent("keydown", {
-            key,
-            ctrlKey: true,
-            shiftKey,
-            bubbles: true,
-            cancelable: true,
-          }),
-        );
-      }
-    } finally {
-      window.removeEventListener("keydown", listener);
-    }
-    expect(reached).toEqual(["q"]);
   });
 });

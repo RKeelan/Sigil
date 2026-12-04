@@ -15,6 +15,7 @@ import {
   removals,
   updateBlocks,
 } from "./model.ts";
+import { seeded } from "../testing.ts";
 
 const lines = (text: string) => text.split("\n");
 
@@ -239,12 +240,8 @@ function expectDescribes(
 }
 
 describe("updateBlocks", () => {
-  // A small, seeded generator, so that a failure can be reproduced.
-  let seed = 1;
-  const random = (below: number) => {
-    seed = (seed * 1103515245 + 12345) % 2147483648;
-    return Math.floor((seed / 2147483648) * below);
-  };
+  const next = seeded(1);
+  const random = (below: number) => Math.floor((next() / 2147483648) * below);
   const vocabulary = [
     "",
     "",

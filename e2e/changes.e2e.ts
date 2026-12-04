@@ -1,14 +1,6 @@
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { expect, test } from "./demo.ts";
-
-const samples = join(
-  dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "demo",
-  "samples",
-);
+import { join } from "node:path";
+import { expect, samples, test } from "./demo.ts";
 const head = readFileSync(join(samples, "changes.head.md"), "utf8");
 const index = readFileSync(join(samples, "changes.index.md"), "utf8");
 const text = readFileSync(join(samples, "changes.md"), "utf8");
@@ -85,10 +77,9 @@ test("Stage and Go To Next scrolls the next change into view", async ({
   expect(await demo.page.evaluate(() => window.sigil.index)).toContain(
     "Paragraph two.",
   );
-  const head = await demo.page.evaluate(
-    () => window.sigil.editor.view.state.selection.main.head,
+  expect(await demo.head()).toBe(
+    (await demo.text()).indexOf("Paragraph two hundred"),
   );
-  expect(head).toBe((await demo.text()).indexOf("Paragraph two hundred"));
 });
 
 test("the demo's Unstage all puts HEAD back in the index", async ({ demo }) => {
@@ -189,27 +180,11 @@ test("a selection across removed lines doesn't show the browser's own", async ({
   const shot = await removed.screenshot();
   // The browser paints its selection in a saturated blue that no colour of the palette comes near.
   // Text is antialiased with coloured fringes, so a few blue pixels are allowed, but not a fill.
-  const decoder = await demo.page.context().newPage();
-  const blue = await decoder.evaluate(
-    async (bytes) => {
-      const image = await createImageBitmap(
-        new Blob([new Uint8Array(bytes)], { type: "image/png" }),
-      );
-      const canvas = new OffscreenCanvas(image.width, image.height);
-      const context = canvas.getContext(
-        "2d",
-      ) as OffscreenCanvasRenderingContext2D;
-      context.drawImage(image, 0, 0);
-      const { data } = context.getImageData(0, 0, image.width, image.height);
-      let count = 0;
-      for (let i = 0; i < data.length; i += 4)
-        if ((data[i + 2] as number) - (data[i] as number) > 100) count++;
-      return count / (image.width * image.height);
-    },
-    [...shot],
-  );
-  await decoder.close();
-  expect(blue).toBeLessThan(0.05);
+  const { width, height, data } = await demo.pixels(shot);
+  let blue = 0;
+  for (let i = 0; i < data.length; i += 4)
+    if ((data[i + 2] as number) - (data[i] as number) > 100) blue++;
+  expect(blue / (width * height)).toBeLessThan(0.05);
 });
 
 test("the Staged view shows the index against HEAD, and unstages a change", async ({

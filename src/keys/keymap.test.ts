@@ -1,7 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { redo, undo } from "@codemirror/commands";
 import type { EditorState } from "@codemirror/state";
-import { marked, stateOf } from "../testing.ts";
+import { closeSigil, marked, openSigil, stateOf } from "../testing.ts";
 import { editingKeys } from "./keymap.ts";
 
 /** Types text a character at a time, as a keyboard does. */
@@ -71,5 +71,37 @@ describe("undo", () => {
     let state = type(stateOf("¦", editingKeys()), "one two");
     state = step(undo, state);
     expect(marked(step(redo, state))).toBe("one two¦");
+  });
+});
+
+describe("keys the editor handles", () => {
+  afterEach(closeSigil);
+
+  test("go no further than the editor", () => {
+    const sigil = openSigil("one");
+    const reached: string[] = [];
+    const listener = (event: KeyboardEvent) => reached.push(event.key);
+    window.addEventListener("keydown", listener);
+    try {
+      for (const [key, shiftKey] of [
+        ["z", false],
+        ["y", false],
+        ["z", true],
+        ["q", false],
+      ] as const) {
+        sigil.view.contentDOM.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key,
+            ctrlKey: true,
+            shiftKey,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      }
+    } finally {
+      window.removeEventListener("keydown", listener);
+    }
+    expect(reached).toEqual(["q"]);
   });
 });

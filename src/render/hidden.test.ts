@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { moveLineUp } from "@codemirror/commands";
 import type { EditorState } from "@codemirror/state";
-import { EditorSelection, Text } from "@codemirror/state";
-import { parseText } from "../markdown/parser.ts";
-import { marked, run, stateOf } from "../testing.ts";
+import { EditorSelection } from "@codemirror/state";
+import { marked, run, sourceOf, stateOf } from "../testing.ts";
 import {
   hiddenLines,
   keepLineShown,
@@ -14,8 +13,8 @@ import { livePreview, revealScope } from "./preview.ts";
 
 /** The text of each line of syntax in a document. */
 function syntaxLines(source: string): string[] {
-  const doc = Text.of(source.split("\n"));
-  return hideableLinesIn(doc, parseText(doc)).map((line) =>
+  const { doc, tree } = sourceOf(source);
+  return hideableLinesIn(doc, tree).map((line) =>
     doc.sliceString(line.from, line.to),
   );
 }
@@ -87,8 +86,8 @@ describe("lines of syntax", () => {
 
 /** The diagrams in a document: the source each is drawn from, once for each of its lines. */
 function diagramLines(source: string): (string | undefined)[] {
-  const doc = Text.of(source.split("\n"));
-  return hideableLinesIn(doc, parseText(doc)).map((line) => line.diagram);
+  const { doc, tree } = sourceOf(source);
+  return hideableLinesIn(doc, tree).map((line) => line.diagram);
 }
 
 describe("lines of a diagram", () => {

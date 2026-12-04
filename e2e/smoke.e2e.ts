@@ -5,9 +5,12 @@ const samples = [
   "lists",
   "tables",
   "code",
+  "diagrams",
   "front-matter",
   "long-lines",
+  "long-code",
   "changes",
+  "new-file",
   "manuscript",
 ];
 

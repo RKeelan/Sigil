@@ -8,28 +8,12 @@ const code = "intro\n\n```js\nlet x;\nlet y;\n```\n\nend\n";
 const heading = "intro\n\nTitle\n=====\n\nend\n";
 const quote = "intro\n\n>>>\nquoted\n>>>\n\nend\n";
 
-/** The number of the line the cursor is on. */
-function cursorLine(demo: DemoPage): Promise<number> {
-  return demo.page.evaluate(() => {
-    const { state } = window.sigil.editor.view;
-    return state.doc.lineAt(state.selection.main.head).number;
-  });
-}
-
 /** How far across the page the cursor is. */
 function cursorLeft(demo: DemoPage): Promise<number> {
   return demo.page.evaluate(() => {
     const { view } = window.sigil.editor;
     return view.coordsAtPos(view.state.selection.main.head)?.left ?? Number.NaN;
   });
-}
-
-/** The line numbers the gutter shows, without its spacer. */
-async function numbers(demo: DemoPage): Promise<string[]> {
-  const shown = await demo.page
-    .locator(".sg-numbers .cm-gutterElement")
-    .allTextContents();
-  return shown.slice(1).filter((text) => text !== "");
 }
 
 /** Where the top of a rendered line is. */
@@ -85,7 +69,7 @@ test("the gutter skips the numbers of hidden lines, and numbers the rest beside 
   await demo.open("basics");
   await demo.setText(code, 0);
   await expect
-    .poll(() => numbers(demo))
+    .poll(() => demo.numbers())
     .toEqual(["1", "2", "3", "4", "5", "7", "8", "9"]);
   const number = await demo.page
     .locator(".sg-numbers .cm-gutterElement", { hasText: /^8$/ })
@@ -93,7 +77,7 @@ test("the gutter skips the numbers of hidden lines, and numbers the rest beside 
   expect(Math.abs((number?.y ?? 0) - (await top(demo, "end")))).toBeLessThan(2);
   await demo.cursorAfter("let x");
   await expect
-    .poll(() => numbers(demo))
+    .poll(() => demo.numbers())
     .toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9"]);
 });
 
@@ -103,13 +87,13 @@ test("Down and Up move through a block a row at a time", async ({ demo }) => {
   const down: number[] = [];
   for (let i = 0; i < 7; i++) {
     await demo.page.keyboard.press("ArrowDown");
-    down.push(await cursorLine(demo));
+    down.push(await demo.cursorLine());
   }
   expect(down).toEqual([2, 3, 4, 5, 6, 7, 8]);
   const up: number[] = [];
   for (let i = 0; i < 7; i++) {
     await demo.page.keyboard.press("ArrowUp");
-    up.push(await cursorLine(demo));
+    up.push(await demo.cursorLine());
   }
   // Coming up from below, the cursor stops on the hidden closing fence, which shows it.
   expect(up).toEqual([7, 6, 5, 4, 3, 2, 1]);
@@ -123,7 +107,7 @@ test("Up from below a block stops on its closing fence and shows it", async ({
   await expect(demo.page.locator(".sg-code-line")).toHaveCount(3);
   const above = await top(demo, "let y;");
   await demo.page.keyboard.press("ArrowUp");
-  expect(await cursorLine(demo)).toBe(6);
+  expect(await demo.cursorLine()).toBe(6);
   await expect(demo.page.locator(".sg-code-line")).toHaveCount(4);
   await expect(demo.page.locator(".sg-code-line").last()).toHaveText("```");
   expect(await top(demo, "let y;")).toBe(above);
@@ -140,12 +124,12 @@ test("Up and Down keep their column across a hidden fence", async ({
   await demo.setText(text, text.indexOf("ending") + 9);
   const below = await cursorLeft(demo);
   for (let i = 0; i < 3; i++) await demo.page.keyboard.press("ArrowUp");
-  expect(await cursorLine(demo)).toBe(4);
+  expect(await demo.cursorLine()).toBe(4);
   expect(Math.abs((await cursorLeft(demo)) - below)).toBeLessThan(12);
   await demo.setText(text, 8);
   const above = await cursorLeft(demo);
   for (let i = 0; i < 3; i++) await demo.page.keyboard.press("ArrowDown");
-  expect(await cursorLine(demo)).toBe(4);
+  expect(await demo.cursorLine()).toBe(4);
   expect(Math.abs((await cursorLeft(demo)) - above)).toBeLessThan(12);
 });
 
@@ -171,14 +155,14 @@ test("Down and Up move through a block whose fences are both hidden", async ({
   const down: number[] = [];
   for (let i = 0; i < 6; i++) {
     await demo.page.keyboard.press("ArrowDown");
-    down.push(await cursorLine(demo));
+    down.push(await demo.cursorLine());
   }
   // Going down, the cursor stops on the hidden opening fence, which shows the block's fences.
   expect(down).toEqual([2, 3, 4, 5, 6, 7]);
   const up: number[] = [];
   for (let i = 0; i < 6; i++) {
     await demo.page.keyboard.press("ArrowUp");
-    up.push(await cursorLine(demo));
+    up.push(await demo.cursorLine());
   }
   expect(up).toEqual([6, 5, 4, 3, 2, 1]);
 });
@@ -189,13 +173,13 @@ test("Down and Up stop on a setext heading's underline", async ({ demo }) => {
   const down: number[] = [];
   for (let i = 0; i < 5; i++) {
     await demo.page.keyboard.press("ArrowDown");
-    down.push(await cursorLine(demo));
+    down.push(await demo.cursorLine());
   }
   expect(down).toEqual([2, 3, 4, 5, 6]);
   const up: number[] = [];
   for (let i = 0; i < 5; i++) {
     await demo.page.keyboard.press("ArrowUp");
-    up.push(await cursorLine(demo));
+    up.push(await demo.cursorLine());
   }
   expect(up).toEqual([5, 4, 3, 2, 1]);
 });
@@ -210,10 +194,10 @@ test("Left from the line below a hidden fence moves onto the fence and shows it"
   );
   await expect(demo.page.locator(".sg-code-line")).toHaveCount(2);
   await demo.page.keyboard.press("ArrowLeft");
-  expect(await cursorLine(demo)).toBe(3);
+  expect(await demo.cursorLine()).toBe(3);
   await expect(demo.page.locator(".sg-code-line")).toHaveCount(3);
   await demo.page.keyboard.press("ArrowRight");
-  expect(await cursorLine(demo)).toBe(4);
+  expect(await demo.cursorLine()).toBe(4);
 });
 
 test("Backspace below a hidden fence shows the fence before it edits it", async ({
@@ -224,7 +208,7 @@ test("Backspace below a hidden fence shows the fence before it edits it", async 
   await demo.setText(text, "```js\nlet x;\n```\n".length);
   await demo.page.keyboard.press("Backspace");
   expect(await demo.text()).toBe(text);
-  expect(await cursorLine(demo)).toBe(3);
+  expect(await demo.cursorLine()).toBe(3);
   await expect(demo.page.locator(".sg-code-line").last()).toHaveText("```");
   await demo.page.keyboard.press("Backspace");
   expect(await demo.text()).toBe("```js\nlet x;\n``\nend\n");
@@ -247,14 +231,14 @@ test("a fenced quote's fences take up no room until the cursor is on them", asyn
   const fences = demo.page.locator(".cm-line", { hasText: ">>>" });
   await expect(fences).toHaveCount(0);
   await expect
-    .poll(() => numbers(demo))
+    .poll(() => demo.numbers())
     .toEqual(["1", "2", "4", "6", "7", "8"]);
   const after = await top(demo, "end");
   const lines: number[] = [];
   const shown: number[] = [];
   for (let i = 0; i < 5; i++) {
     await demo.page.keyboard.press("ArrowDown");
-    lines.push(await cursorLine(demo));
+    lines.push(await demo.cursorLine());
     shown.push(await fences.count());
   }
   // Each fence is shown while the cursor is on it, and hidden again once the cursor moves into
@@ -275,7 +259,7 @@ test("Backspace below a hidden quote fence shows the fence before it edits it", 
   await demo.setText(text, ">>>\nquoted\n>>>\n".length);
   await demo.page.keyboard.press("Backspace");
   expect(await demo.text()).toBe(text);
-  expect(await cursorLine(demo)).toBe(3);
+  expect(await demo.cursorLine()).toBe(3);
   await expect(demo.line(">>>")).toBeVisible();
   await demo.page.keyboard.press("Backspace");
   expect(await demo.text()).toBe(">>>\nquoted\n>>\nend\n");

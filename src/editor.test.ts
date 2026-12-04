@@ -1,20 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { blockKey } from "./changes/model.ts";
 import { applyChange, shownChanges } from "./changes/view.ts";
-import { type Host, type Options, Sigil, type TextChange } from "./editor.ts";
+import type { Host, Sigil, TextChange } from "./editor.ts";
+import { closeSigil, openSigil } from "./testing.ts";
 
-let editor: Sigil | null = null;
-
-function open(text: string, options: Partial<Options> = {}): Sigil {
-  editor = new Sigil({ parent: document.body, text, ...options });
-  return editor;
-}
-
-afterEach(() => {
-  editor?.destroy();
-  editor = null;
-  document.body.innerHTML = "";
-});
+afterEach(closeSigil);
 
 function type(sigil: Sigil, from: number, insert: string, to = from) {
   sigil.view.dispatch({
@@ -26,30 +16,30 @@ function type(sigil: Sigil, from: number, insert: string, to = from) {
 describe("text", () => {
   test("comes back as it was given", () => {
     for (const text of ["", "one", "one\ntwo\n", "one\r\ntwo\r\n", "a\n\n\nb"])
-      expect(open(text).text).toBe(text);
+      expect(openSigil(text).text).toBe(text);
   });
 
   test("comes back with each line break as given when the line endings are mixed", () => {
     for (const text of ["a\r\nb\nc\nd", "a\nb\r\nc", "a\rb\nc"])
-      expect(open(text).text).toBe(text);
+      expect(openSigil(text).text).toBe(text);
   });
 
   test("keeps mixed line endings through an edit", () => {
-    const sigil = open("a\r\nb\nc\nd");
+    const sigil = openSigil("a\r\nb\nc\nd");
     type(sigil, 2, "x\n");
     type(sigil, 0, "", 1);
     expect(sigil.text).toBe("\r\nx\nb\nc\nd");
   });
 
   test("keeps Windows line endings through an edit", () => {
-    const sigil = open("one\r\ntwo\r\n");
+    const sigil = openSigil("one\r\ntwo\r\n");
     sigil.view.dispatch({ changes: { from: 3, insert: "\nnew" } });
     expect(sigil.text).toBe("one\r\nnew\r\ntwo\r\n");
   });
 
   test("is replaced by a change from outside, which is not reported", () => {
     const edits: TextChange[][] = [];
-    const sigil = open("alpha beta gamma", {
+    const sigil = openSigil("alpha beta gamma", {
       host: { edit: (changes) => edits.push([...changes]) },
     });
     sigil.view.dispatch({ selection: { anchor: 16 } });
@@ -62,9 +52,10 @@ describe("text", () => {
   });
 
   test("starts with the cursor after any front matter", () => {
-    expect(open("# Title").view.state.selection.main.head).toBe(0);
-    editor?.destroy();
-    const sigil = open("---\na: 1\n---\n\n# Title");
+    const first = openSigil("# Title");
+    expect(first.view.state.selection.main.head).toBe(0);
+    first.destroy();
+    const sigil = openSigil("---\na: 1\n---\n\n# Title");
     expect(sigil.view.state.selection.main.head).toBe(13);
   });
 });
@@ -72,7 +63,7 @@ describe("text", () => {
 describe("edits", () => {
   test("are reported as changes to the text before them", () => {
     const edits: TextChange[][] = [];
-    const sigil = open("one two", {
+    const sigil = openSigil("one two", {
       host: { edit: (changes) => edits.push([...changes]) },
     });
     type(sigil, 3, ",");
@@ -85,7 +76,7 @@ describe("edits", () => {
 
   test("are reported in the coordinates of the text with its line endings", () => {
     const edits: TextChange[][] = [];
-    const sigil = open("one\r\ntwo\r\nthree", {
+    const sigil = openSigil("one\r\ntwo\r\nthree", {
       host: { edit: (changes) => edits.push([...changes]) },
     });
     // The start of "three" is 8 in the editor and 10 in the text.
@@ -97,7 +88,7 @@ describe("edits", () => {
 
 describe("settings", () => {
   test("default to the system theme, line numbers, a 90-character measure, line reveal and changes", () => {
-    expect(open("text").settings).toEqual({
+    expect(openSigil("text").settings).toEqual({
       theme: "system",
       lineNumbers: true,
       measure: 90,
@@ -109,7 +100,7 @@ describe("settings", () => {
   });
 
   test("the system theme follows the host", () => {
-    const sigil = open("text", { hostTheme: "dark" });
+    const sigil = openSigil("text", { hostTheme: "dark" });
     expect(sigil.view.dom.classList.contains("sg-dark")).toBe(true);
     sigil.setHostTheme("light");
     expect(sigil.view.dom.classList.contains("sg-light")).toBe(true);
@@ -122,7 +113,7 @@ describe("settings", () => {
   });
 
   test("line numbers can be turned off", () => {
-    const sigil = open("text");
+    const sigil = openSigil("text");
     expect(sigil.view.dom.querySelector(".sg-numbers")).not.toBeNull();
     sigil.setSettings({ lineNumbers: false });
     expect(sigil.view.dom.querySelector(".sg-numbers")).toBeNull();
@@ -130,7 +121,7 @@ describe("settings", () => {
   });
 
   test("a nonce is put on the editor's styles", () => {
-    open("text", { nonce: "abc123" });
+    openSigil("text", { nonce: "abc123" });
     const styles = [...document.querySelectorAll("style")];
     expect(
       styles.some((style) => style.getAttribute("nonce") === "abc123"),
@@ -143,7 +134,7 @@ describe("changes", () => {
   const text = "one\ntwo\nthree\nfour\n";
 
   test("are shown once the host supplies the index to compare with", () => {
-    const sigil = open(text);
+    const sigil = openSigil(text);
     expect(shownChanges(sigil.view.state)).toEqual([]);
     expect(sigil.view.dom.querySelector(".sg-actions")).toBeNull();
     sigil.setChanges({ index });
@@ -157,7 +148,7 @@ describe("changes", () => {
   test("staging hands the host the index's new text", () => {
     const indexes: string[] = [];
     const host: Host = { setIndex: (value) => indexes.push(value) };
-    const sigil = open(text, { host });
+    const sigil = openSigil(text, { host });
     sigil.setChanges({ index });
     applyChange(sigil.view, "3:3:3:4");
     expect(indexes).toEqual(["one\n2\nthree\nfour\n"]);
@@ -171,7 +162,7 @@ describe("changes", () => {
   });
 
   test("changes the host unstages reappear when it supplies the index again", () => {
-    const sigil = open(text);
+    const sigil = openSigil(text);
     sigil.setChanges({ index: text });
     expect(shownChanges(sigil.view.state)).toEqual([]);
     sigil.setChanges({ index });
@@ -180,7 +171,7 @@ describe("changes", () => {
 
   test("the index is written with its own line endings", () => {
     const indexes: string[] = [];
-    const sigil = open("one\ntwo\n", {
+    const sigil = openSigil("one\ntwo\n", {
       host: { setIndex: (value) => indexes.push(value) },
     });
     sigil.setChanges({ index: "one\r\n" });
@@ -190,7 +181,7 @@ describe("changes", () => {
 
   test("staging keeps each line break of an index with mixed line endings as written", () => {
     const indexes: string[] = [];
-    const sigil = open("one\ntwo\nthree\nfour\n", {
+    const sigil = openSigil("one\ntwo\nthree\nfour\n", {
       host: { setIndex: (value) => indexes.push(value) },
     });
     sigil.setChanges({ index: "one\r\n2\nthree\n" });
@@ -208,7 +199,7 @@ describe("changes", () => {
     "staging at the end of the index %j keeps the breaks before it",
     (index, text, staged) => {
       const indexes: string[] = [];
-      const sigil = open(text, {
+      const sigil = openSigil(text, {
         host: { setIndex: (value) => indexes.push(value) },
       });
       sigil.setChanges({ index });
@@ -220,7 +211,7 @@ describe("changes", () => {
 
   test("unstaging keeps each line break of an index with mixed line endings as written", () => {
     const indexes: string[] = [];
-    const sigil = open("a\nx\ny\nz\n", {
+    const sigil = openSigil("a\nx\ny\nz\n", {
       host: { setIndex: (value) => indexes.push(value) },
     });
     sigil.setChanges({ index: "a\r\nx\ny\r\nz\n", head: "a\nold\nz\n" });
@@ -232,7 +223,7 @@ describe("changes", () => {
   });
 
   test("are hidden when the setting is off", () => {
-    const sigil = open(text, { settings: { showChanges: false } });
+    const sigil = openSigil(text, { settings: { showChanges: false } });
     sigil.setChanges({ index });
     expect(shownChanges(sigil.view.state)).toEqual([]);
     sigil.setSettings({ showChanges: true });
@@ -241,7 +232,25 @@ describe("changes", () => {
 });
 
 test("focus goes to the editor", () => {
-  const sigil = open("text");
+  const sigil = openSigil("text");
   sigil.focus();
   expect(document.activeElement).toBe(sigil.view.contentDOM);
+});
+
+test("the spelling is checked again when asked", async () => {
+  let checks = 0;
+  const sigil = openSigil("some text", {
+    host: {
+      checkSpelling: async () => {
+        checks++;
+        return [];
+      },
+    },
+  });
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+  await tick();
+  expect(checks).toBe(1);
+  sigil.recheckSpelling();
+  await tick();
+  expect(checks).toBe(2);
 });

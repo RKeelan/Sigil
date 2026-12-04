@@ -1,14 +1,6 @@
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { expect, test } from "./demo.ts";
-
-const samples = join(
-  dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "demo",
-  "samples",
-);
+import { join } from "node:path";
+import { expect, samples, test } from "./demo.ts";
 
 for (const name of ["basics", "lists", "tables", "code", "front-matter"]) {
   test(`${name}: an edit changes nothing but what was typed`, async ({
@@ -177,7 +169,7 @@ test("a list item's text doesn't move when the cursor enters it", async ({
   expect(await left("quoted text")).toBe(quoted);
 });
 
-test("Enter continues lists and quotes", async ({ demo }) => {
+test("Enter continues lists", async ({ demo }) => {
   await demo.open("basics");
   await demo.setText("- one");
   await demo.page.keyboard.press("Enter");
@@ -229,11 +221,7 @@ test("undo steps back a word at a time and restores the cursor", async ({
   expect(await demo.text()).toBe("start one ");
   await demo.page.keyboard.press("Control+z");
   expect(await demo.text()).toBe("start ");
-  expect(
-    await demo.page.evaluate(
-      () => window.sigil.editor.view.state.selection.main.head,
-    ),
-  ).toBe(6);
+  expect(await demo.head()).toBe(6);
   await demo.page.keyboard.press("Control+y");
   expect(await demo.text()).toBe("start one ");
 });
