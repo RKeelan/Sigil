@@ -29,6 +29,18 @@ describe("text", () => {
       expect(open(text).text).toBe(text);
   });
 
+  test("comes back with each line break as given when the line endings are mixed", () => {
+    for (const text of ["a\r\nb\nc\nd", "a\nb\r\nc", "a\rb\nc"])
+      expect(open(text).text).toBe(text);
+  });
+
+  test("keeps mixed line endings through an edit", () => {
+    const sigil = open("a\r\nb\nc\nd");
+    type(sigil, 2, "x\n");
+    type(sigil, 0, "", 1);
+    expect(sigil.text).toBe("\r\nx\nb\nc\nd");
+  });
+
   test("keeps Windows line endings through an edit", () => {
     const sigil = open("one\r\ntwo\r\n");
     sigil.view.dispatch({ changes: { from: 3, insert: "\nnew" } });
@@ -174,6 +186,49 @@ describe("changes", () => {
     sigil.setChanges({ index: "one\r\n" });
     applyChange(sigil.view, "1:1:1:2");
     expect(indexes).toEqual(["one\r\ntwo\r\n"]);
+  });
+
+  test("staging keeps each line break of an index with mixed line endings as written", () => {
+    const indexes: string[] = [];
+    const sigil = open("one\ntwo\nthree\nfour\n", {
+      host: { setIndex: (value) => indexes.push(value) },
+    });
+    sigil.setChanges({ index: "one\r\n2\nthree\n" });
+    applyChange(sigil.view, "3:3:3:4");
+    expect(indexes).toEqual(["one\r\n2\nthree\nfour\n"]);
+    applyChange(sigil.view, "1:2:1:2");
+    expect(indexes[1]).toBe("one\r\ntwo\nthree\nfour\n");
+  });
+
+  test.each([
+    ["a\r\nb\nc", "a\nb\nd", "a\r\nb\nd"],
+    ["a\nb\r\nc\nd", "a\nb", "a\nb"],
+    ["a\r\nb\nc", "a\r\nb\nc\nd", "a\r\nb\nc\nd"],
+  ])(
+    "staging at the end of the index %j keeps the breaks before it",
+    (index, text, staged) => {
+      const indexes: string[] = [];
+      const sigil = open(text, {
+        host: { setIndex: (value) => indexes.push(value) },
+      });
+      sigil.setChanges({ index });
+      const [block] = shownChanges(sigil.view.state);
+      if (block) applyChange(sigil.view, blockKey(block));
+      expect(indexes).toEqual([staged]);
+    },
+  );
+
+  test("unstaging keeps each line break of an index with mixed line endings as written", () => {
+    const indexes: string[] = [];
+    const sigil = open("a\nx\ny\nz\n", {
+      host: { setIndex: (value) => indexes.push(value) },
+    });
+    sigil.setChanges({ index: "a\r\nx\ny\r\nz\n", head: "a\nold\nz\n" });
+    sigil.setSettings({ changeView: "staged" });
+    const y = sigil.view.state.doc.line(3);
+    sigil.view.dispatch({ selection: { anchor: y.from, head: y.to } });
+    applyChange(sigil.view, "1:2:1:3");
+    expect(indexes).toEqual(["a\r\nold\nx\nz\n"]);
   });
 
   test("are hidden when the setting is off", () => {

@@ -16,7 +16,14 @@ import {
   changesView,
   setBases,
 } from "./changes/view.ts";
-import { joinLines, offsetIn, positionIn, splitLines } from "./eol.ts";
+import {
+  type Break,
+  joinLines,
+  mapOdd,
+  offsetIn,
+  positionIn,
+  splitLines,
+} from "./eol.ts";
 import { frontMatterFold, initialCursor } from "./frontmatter.ts";
 import { lineNumbers } from "./gutter.ts";
 import { editingKeys } from "./keys/keymap.ts";
@@ -140,6 +147,8 @@ export interface ChangeBases {
 interface Texts {
   index: Text;
   indexEol: string;
+  /** The index's line breaks written other than with `indexEol`. */
+  indexOdd: readonly Break[];
   head: Text | null;
 }
 
@@ -182,9 +191,9 @@ export class Sigil {
     this.scheme = window?.matchMedia?.("(prefers-color-scheme: dark)") ?? null;
     this.scheme?.addEventListener("change", this.onScheme);
 
-    const { text, eol } = splitLines(options.text ?? "");
+    const { text, eol, odd } = splitLines(options.text ?? "");
     this.eol = eol;
-    this.sync = new Sync(text, options.version ?? 0);
+    this.sync = new Sync(text, options.version ?? 0, odd);
     const { checkSpelling } = this.host;
     if (checkSpelling) {
       const spelling = spellCheck({
@@ -206,7 +215,7 @@ export class Sigil {
 
   /** The document's text, with the line endings it was given with. */
   get text(): string {
-    return joinLines(this.workingState.doc, this.eol);
+    return joinLines(this.workingState.doc, this.eol, this.sync.editorOdd);
   }
 
   /** The version of the host's text that the editor knows of. */
@@ -226,9 +235,9 @@ export class Sigil {
    * calls `applyEdit` instead, which keeps the user's unconfirmed edits.
    */
   setText(source: string, version = this.sync.version) {
-    const { text, eol } = splitLines(source);
+    const { text, eol, odd } = splitLines(source);
     this.eol = eol;
-    this.sync.reset(text, version);
+    this.sync.reset(text, version, odd);
     const changes = replacement(
       this.workingState.doc.toString(),
       text.toString(),
@@ -251,16 +260,22 @@ export class Sigil {
    * editor's; the host then calls `setText` to start again from its text.
    */
   applyEdit(changes: readonly TextChange[], version: number): boolean {
-    const doc = this.sync.doc;
+    const { doc, odd } = this.sync;
+    const specs = changes.map((change) => ({
+      from: positionIn(doc, change.from, this.eol, odd),
+      to: positionIn(doc, change.to, this.eol, odd),
+      insert: splitLines(change.insert, this.eol),
+    }));
     const outside = ChangeSet.of(
-      changes.map((change) => ({
-        from: positionIn(doc, change.from, this.eol),
-        to: positionIn(doc, change.to, this.eol),
-        insert: splitLines(change.insert).text,
-      })),
+      specs.map(({ from, to, insert }) => ({ from, to, insert: insert.text })),
       doc.length,
     );
-    const result = this.sync.remote(outside, version);
+    // The breaks each change puts in, moved from the start of its text to where it goes.
+    const inserted = specs.flatMap(({ from, insert }) => {
+      const start = outside.mapPos(from, -1);
+      return insert.odd.map(({ at, br }) => ({ at: start + at, br }));
+    });
+    const result = this.sync.remote(outside, version, inserted);
     if (!result) return false;
     this.updateWorking({
       changes: result.changes,
@@ -316,6 +331,7 @@ export class Sigil {
       this.texts = {
         index: index.text,
         indexEol: index.eol,
+        indexOdd: index.odd,
         head: texts.head === undefined ? null : splitLines(texts.head).text,
       };
     } else {
@@ -409,23 +425,26 @@ export class Sigil {
   /** What the working document is compared with: the index. */
   private workingBases(): Bases | null {
     const { texts } = this;
-    return texts ? { index: texts.index, indexEol: texts.indexEol } : null;
+    return texts ? { index: texts.index } : null;
   }
 
   /** The Staged view's document, the index, and what it is compared with, `HEAD`. */
   private stagedBases(): { doc: Text; bases: Bases } | null {
     const { texts } = this;
     if (!texts?.head) return null;
-    return {
-      doc: texts.index,
-      bases: { index: texts.head, indexEol: texts.indexEol },
-    };
+    return { doc: texts.index, bases: { index: texts.head } };
   }
 
-  /** Takes the index's new text, staged or unstaged, and passes it to the host. */
-  private indexChanged(text: string) {
-    if (this.texts) this.texts.index = splitLines(text).text;
-    this.host.setIndex?.(text);
+  /**
+   * Takes the index's new lines, staged or unstaged, made from the old by `changes`, and passes
+   * the new text to the host. Each line break kept from the old index is written as it was.
+   */
+  private indexChanged(lines: Text, changes: ChangeSet) {
+    const { texts } = this;
+    if (!texts) return;
+    texts.index = lines;
+    texts.indexOdd = mapOdd(texts.indexOdd, changes);
+    this.host.setIndex?.(joinLines(lines, texts.indexEol, texts.indexOdd));
   }
 
   private extensions(view: ChangeView): Extension[] {
@@ -496,7 +515,7 @@ export class Sigil {
     // Without texts to compare with there are no changes to show, and no room is kept for them.
     if (!this.current.showChanges || !this.texts) return [];
     return changesView(
-      (text) => this.indexChanged(text),
+      (lines, changes) => this.indexChanged(lines, changes),
       view === "unstaged" ? "stage" : "unstage",
     );
   }
@@ -509,16 +528,16 @@ export class Sigil {
   /** Tells the host about an edit, unless the edit came from the host. */
   private report(tr: Transaction) {
     if (!tr.docChanged || tr.annotation(Transaction.remote)) return;
-    if (!this.host.edit) return;
-    this.send(this.sync.local(tr.changes));
+    if (this.host.edit) this.send(this.sync.local(tr.changes));
+    else this.sync.unsent(tr.changes);
   }
 
-  private send({ changes: set, doc, version }: Unconfirmed) {
+  private send({ changes: set, doc, odd, version }: Unconfirmed) {
     const changes: TextChange[] = [];
     set.iterChanges((from, to, _fromB, _toB, inserted) => {
       changes.push({
-        from: offsetIn(doc, from, this.eol),
-        to: offsetIn(doc, to, this.eol),
+        from: offsetIn(doc, from, this.eol, odd),
+        to: offsetIn(doc, to, this.eol, odd),
         insert: joinLines(inserted, this.eol),
       });
     });

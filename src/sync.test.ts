@@ -147,6 +147,40 @@ describe("the host's text", () => {
     expect(fake.editor.text).toBe(fake.text);
   });
 
+  test.each([
+    ["before", 0, 0, "x", "xa\r\nb\nc\nd"],
+    ["after", 2, 2, "x", "a\r\nxb\nc\nd"],
+    ["across", 0, 3, "", "\nc\nd"],
+    ["at the end of its line", 1, 1, "x", "ax\r\nb\nc\nd"],
+  ])(
+    "keeps each line break as written through an edit %s a break that isn't the line ending",
+    (_where, from, to, insert, expected) => {
+      const fake = open("a\r\nb\nc\nd");
+      type(fake.editor, from, insert, to);
+      fake.settle();
+      expect(fake.text).toBe(expected);
+      expect(fake.editor.text).toBe(expected);
+      // A later edit after the break lands where it should.
+      type(fake.editor, fake.editor.view.state.doc.length, "!");
+      fake.settle();
+      expect(fake.text).toBe(`${expected}!`);
+      expect(fake.editor.text).toBe(fake.text);
+    },
+  );
+
+  test("keeps the line breaks of text put in from outside as written", () => {
+    const fake = open("a\nb\nc");
+    type(fake.editor, 4, "x");
+    fake.change(2, 2, "y\r\nz\r");
+    fake.settle();
+    expect(fake.text).toBe("a\ny\r\nz\rb\nxc");
+    expect(fake.editor.text).toBe(fake.text);
+    type(fake.editor, 7, "!");
+    fake.settle();
+    expect(fake.text).toBe("a\ny\r\nz\rb!\nxc");
+    expect(fake.editor.text).toBe(fake.text);
+  });
+
   test("puts text inserted at the same place by both in the host's order", () => {
     const fake = open("ab");
     type(fake.editor, 1, "x");

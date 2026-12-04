@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { joinLines, offsetIn, positionIn, splitLines } from "./eol.ts";
+import { ChangeSet } from "@codemirror/state";
+import { joinLines, mapOdd, offsetIn, positionIn, splitLines } from "./eol.ts";
 
 test("a text is split into lines and its line ending kept", () => {
   const unix = splitLines("a\nb\n");
@@ -39,4 +40,38 @@ test("an offset into the text is found in the editor's text", () => {
   // Between the \r and the \n of the first break.
   expect(positionIn(text, 3, "\r\n")).toBe(2);
   expect(positionIn(text, 5, "\n")).toBe(5);
+});
+
+test("a text of mixed line endings is put back together with each break as written", () => {
+  for (const source of ["a\r\nb\nc\nd", "a\nb\r\nc", "a\rb\nc", "\r\n\n\r"]) {
+    const { text, eol, odd } = splitLines(source);
+    expect(joinLines(text, eol, odd)).toBe(source);
+  }
+  expect(splitLines("a\r\nb\nc\nd").odd).toEqual([{ at: 1, br: "\r\n" }]);
+  expect(splitLines("a\nb\r\nc", "\r\n").odd).toEqual([{ at: 1, br: "\n" }]);
+});
+
+test("a position counts each break written otherwise at its own length", () => {
+  const source = "ab\r\ncd\nef\rgh";
+  const { text, eol, odd } = splitLines(source);
+  for (let pos = 0; pos <= text.length; pos++) {
+    const offset = offsetIn(text, pos, eol, odd);
+    expect(source.slice(0, offset).replace(/\r\n?/g, "\n").length).toBe(pos);
+    expect(positionIn(text, offset, eol, odd)).toBe(pos);
+  }
+  // Between the \r and the \n of the first break.
+  expect(positionIn(text, 3, eol, odd)).toBe(2);
+});
+
+test("breaks written otherwise move with the text, and go when it is deleted", () => {
+  const { text, odd } = splitLines("a\r\nb\nc\r\nd\ne");
+  expect(odd.map(({ at }) => at)).toEqual([1, 5]);
+  const typed = ChangeSet.of({ from: 0, insert: "xy" }, text.length);
+  expect(mapOdd(odd, typed).map(({ at }) => at)).toEqual([3, 7]);
+  // Joining the first two lines deletes the first break.
+  const joined = ChangeSet.of({ from: 1, to: 2 }, text.length);
+  expect(mapOdd(odd, joined)).toEqual([{ at: 4, br: "\r\n" }]);
+  // Text typed at the end of a line goes before its break.
+  const atEnd = ChangeSet.of({ from: 1, insert: "!" }, text.length);
+  expect(mapOdd(odd, atEnd).map(({ at }) => at)).toEqual([2, 6]);
 });

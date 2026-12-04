@@ -1,5 +1,6 @@
 import { syntaxTree } from "@codemirror/language";
 import {
+  ChangeSet,
   type EditorState,
   type Extension,
   Facet,
@@ -32,6 +33,7 @@ import {
   blockKey,
   blocksAfterStaging,
   buildBlocks,
+  diffLines,
   type Hunk,
   indexAfter,
   indexAfterSelection,
@@ -44,13 +46,11 @@ import {
 } from "./model.ts";
 
 /**
- * The text a document is compared with, and the line ending the index is written with. In the
- * Unstaged view the document is the working file and the base is the index; in the Staged view
- * the document is the index and the base is `HEAD`.
+ * The text a document is compared with. In the Unstaged view the document is the working file and
+ * the base is the index; in the Staged view the document is the index and the base is `HEAD`.
  */
 export interface Bases {
   index: Text;
-  indexEol: string;
 }
 
 export const setBases = StateEffect.define<Bases | null>();
@@ -68,8 +68,11 @@ export const bases = StateField.define<Bases | null>({
 /** Goes with the new index when a change is staged, so that the others needn't be worked out again. */
 const stage = StateEffect.define<Block>();
 
-/** Called with the index's new text when a change is staged or unstaged. */
-const onIndex = Facet.define<(text: string) => void>();
+/**
+ * Called with the index's new lines, and the changes that made them from the old, when a change
+ * is staged or unstaged.
+ */
+const onIndex = Facet.define<(lines: Text, changes: ChangeSet) => void>();
 
 /**
  * What a change's buttons do: stage it, in the Unstaged view, or unstage it, in the Staged view,
@@ -444,9 +447,41 @@ function nextIndex(state: EditorState, block: Block, base: readonly string[]) {
 }
 
 /**
+ * The changes that make `text` into `lines`, a line at a time, so that each line kept keeps the
+ * line break after it, and each line taken out takes its break with it.
+ */
+function lineChanges(text: Text, lines: readonly string[]): ChangeSet {
+  const changes = diffLines(linesOf(text), lines).map(
+    ({ fromA, toA, fromB, toB }) => {
+      const put = lines.slice(fromB, toB);
+      if (toA < text.lines)
+        return {
+          from: text.line(fromA + 1).from,
+          to: text.line(toA + 1).from,
+          insert: put.map((line) => `${line}\n`).join(""),
+        };
+      // The last line has no break after it, so lines put in or taken out at the end go with
+      // the break before them, unless lines are taken out and put in, which keeps it.
+      if (toA > fromA && put.length > 0)
+        return {
+          from: text.line(fromA + 1).from,
+          to: text.length,
+          insert: put.join("\n"),
+        };
+      return {
+        from: fromA === 0 ? 0 : text.line(fromA).to,
+        to: text.length,
+        insert: put.map((line) => `\n${line}`).join(""),
+      };
+    },
+  );
+  return ChangeSet.of(changes, text.length);
+}
+
+/**
  * Stages or unstages a change, or the part of it the selection takes, and with `next`, moves the
  * cursor to the next change, going round to the first after the last. What the index should hold
- * is worked out as text and handed over; nothing here knows about Git. Staging changes the base,
+ * is worked out as lines and handed over; nothing here knows about Git. Staging changes the base,
  * the index, and unstaging changes the document, which in the Staged view is the index.
  */
 function act(view: EditorView, key: string, next = false) {
@@ -457,8 +492,8 @@ function act(view: EditorView, key: string, next = false) {
   const block = blocks[at];
   if (!base || !block) return;
   const lines = nextIndex(state, block, linesOf(base.index));
-  const text = lines.join(base.indexEol);
   const unstaging = state.facet(changeAction) === "unstage";
+  const newIndex = Text.of(lines);
   if (unstaging) {
     const changes = replacement(state.doc.toString(), lines.join("\n"));
     if (changes)
@@ -471,13 +506,11 @@ function act(view: EditorView, key: string, next = false) {
       });
   } else {
     view.dispatch({
-      effects: [
-        setBases.of({ ...base, index: Text.of(lines) }),
-        stage.of(block),
-      ],
+      effects: [setBases.of({ ...base, index: newIndex }), stage.of(block)],
     });
   }
-  for (const notify of state.facet(onIndex)) notify(text);
+  const changes = lineChanges(unstaging ? state.doc : base.index, lines);
+  for (const notify of state.facet(onIndex)) notify(newIndex, changes);
   if (next)
     goToNext(
       view,
@@ -572,7 +605,7 @@ function touchesLine(state: EditorState, number: number): boolean {
  * `unstage`, the document is the index and the base `HEAD`, and the buttons unstage instead.
  */
 export function changesView(
-  setIndex: (text: string) => void,
+  setIndex: (lines: Text, changes: ChangeSet) => void,
   action: ChangeAction = "stage",
 ): Extension {
   return [
