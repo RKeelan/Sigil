@@ -1,8 +1,7 @@
 name: Pages
 
 # Publishes the demo site to GitHub Pages. The repository's Pages source has to be set to
-# "GitHub Actions" for the deployment to be accepted. The jobs are skipped while the repository is
-# private.
+# "GitHub Actions" for the deployment to be accepted.
 on:
   push:
     branches: [main]
@@ -22,7 +21,6 @@ concurrency:
 # (https://github.com/actions/deploy-pages/issues/451).
 jobs:
   build:
-    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
