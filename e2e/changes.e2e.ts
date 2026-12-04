@@ -155,7 +155,7 @@ test("showing changes can be turned off", async ({ demo }) => {
 test("a change in folded front matter opens the fold", async ({ demo }) => {
   await demo.open("front-matter");
   await expect(demo.page.locator(".sg-fold")).toHaveText(
-    "front matter, lines 1–9",
+    "Front matter (lines 1–9)",
   );
   const source = await demo.text();
   await demo.page.evaluate(

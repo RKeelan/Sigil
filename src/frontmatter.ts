@@ -65,8 +65,8 @@ class FoldWidget extends WidgetType {
   override toDOM(view: EditorView) {
     const dom = view.dom.ownerDocument.createElement("span");
     dom.className = "sg-fold";
-    dom.textContent = `front matter, lines 1–${this.lines}`;
-    dom.title = "Show the front matter";
+    dom.textContent = `Front matter (lines 1–${this.lines})`;
+    dom.title = "Expand";
     dom.setAttribute("role", "button");
     dom.addEventListener("mousedown", (event) => {
       event.preventDefault();
@@ -88,8 +88,8 @@ class FoldButton extends WidgetType {
   override toDOM(view: EditorView) {
     const dom = view.dom.ownerDocument.createElement("span");
     dom.className = "sg-fold sg-fold-open";
-    dom.textContent = "fold";
-    dom.title = "Fold the front matter";
+    dom.textContent = "Collapse";
+    dom.title = "Collapse front matter";
     dom.setAttribute("role", "button");
     dom.addEventListener("mousedown", (event) => {
       event.preventDefault();

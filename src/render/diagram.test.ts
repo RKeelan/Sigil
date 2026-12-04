@@ -111,7 +111,7 @@ describe("a drawing", () => {
       "Unable to render diagramParse error on line 2",
     );
     expect(prepare("<p>no picture</p>")).toEqual({
-      error: "The diagram has no SVG.",
+      error: "Unknown error",
     });
   });
 });

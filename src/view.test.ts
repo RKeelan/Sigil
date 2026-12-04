@@ -271,15 +271,19 @@ describe("front matter", () => {
     const sigil = open(text);
     expect(foldedFrontMatter(sigil.view.state)).toEqual({ from: 0, to: 16 });
     const fold = sigil.view.contentDOM.querySelector(".sg-fold");
-    expect(fold?.textContent).toBe("front matter, lines 1–3");
-    expect(drawn(sigil)[0]).toBe("front matter, lines 1–3");
+    expect(fold?.textContent).toBe("Front matter (lines 1–3)");
+    expect(drawn(sigil)[0]).toBe("Front matter (lines 1–3)");
   });
 
   test("opens when its fold is clicked, and folds again from its button", () => {
     const sigil = open(text);
     mousedown(sigil.view.contentDOM.querySelector(".sg-fold"));
     expect(foldedFrontMatter(sigil.view.state)).toBeNull();
-    expect(drawn(sigil).slice(0, 3)).toEqual(["---fold", "title: x", "---"]);
+    expect(drawn(sigil).slice(0, 3)).toEqual([
+      "---Collapse",
+      "title: x",
+      "---",
+    ]);
     sigil.view.dispatch({ selection: { anchor: 6 } });
     mousedown(sigil.view.contentDOM.querySelector(".sg-fold-open"));
     expect(foldedFrontMatter(sigil.view.state)).toEqual({ from: 0, to: 16 });

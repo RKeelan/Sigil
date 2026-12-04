@@ -326,7 +326,7 @@ test("front matter is folded behind a row that names its lines", async ({
 }) => {
   await demo.open("front-matter");
   const fold = demo.page.locator(".sg-fold");
-  await expect(fold).toHaveText("front matter, lines 1–9");
+  await expect(fold).toHaveText("Front matter (lines 1–9)");
   const numbers = demo.page.locator(".sg-numbers .sg-number");
   expect((await numbers.allTextContents()).slice(1, 4)).toEqual([
     "1",
@@ -342,7 +342,7 @@ test("front matter is folded behind a row that names its lines", async ({
   ]);
   await demo.page.locator(".sg-fold-open").click();
   await expect(demo.page.locator(".sg-fold")).toHaveText(
-    "front matter, lines 1–9",
+    "Front matter (lines 1–9)",
   );
 });
 

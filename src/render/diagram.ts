@@ -96,7 +96,7 @@ function settings(palette: Palette, size: number): MermaidConfig {
 export function prepare(markup: string): Drawing {
   const parsed = new DOMParser().parseFromString(markup, "text/html");
   const svg = parsed.querySelector("svg");
-  if (!svg) return { error: "The diagram has no SVG." };
+  if (!svg) return { error: "Unknown error" };
   let css = "";
   for (const style of svg.querySelectorAll("style")) {
     css += style.textContent ?? "";
@@ -111,7 +111,7 @@ export function prepare(markup: string): Drawing {
 
 function message(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
-  return text.trim() || "The diagram couldn't be drawn.";
+  return text.trim() || "Unknown error";
 }
 
 let queue: Promise<unknown> = Promise.resolve();
