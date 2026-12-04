@@ -3,14 +3,8 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { MermaidConfig } from "mermaid";
 import { colour } from "../theme.ts";
-import {
-  DiagramWidget,
-  drawing,
-  isDiagram,
-  prepare,
-  show,
-  withStyles,
-} from "./diagram.ts";
+import { DiagramWidget, drawing, isDiagram, prepare, show } from "./diagram.ts";
+import { withStyles } from "./styles.ts";
 
 /**
  * The settings Mermaid was given, the sources it drew, and the nonce of a style element made

@@ -139,6 +139,20 @@ describe("inline syntax", () => {
     ]);
   });
 
+  test("inline math is typeset in place of its source", () => {
+    expect(pieces("$`a b`$")).toEqual([
+      'widget 0-7 {"type":"math","tex":"a b","text":"$`a b`$"}',
+    ]);
+  });
+
+  test("inline math shows its source as code, with its delimiters muted, while it is revealed", () => {
+    expect(pieces("a $`x^2`$", everything)).toEqual([
+      "mark 2-9 sg-math-source",
+      "mark 2-4 sg-syntax",
+      "mark 7-9 sg-syntax",
+    ]);
+  });
+
   test("an escape hides its backslash, and a hard break's is muted", () => {
     expect(pieces("\\*x\\\ny")).toEqual(["hide 0-1", "mark 3-4 sg-syntax"]);
   });
@@ -201,6 +215,19 @@ describe("blocks", () => {
     const inside: Reveal = (from, to) => from <= 8 && to >= 8;
     expect(pieces("```\nx\n```", inside)).toContain("mark 0-3 sg-syntax");
     expect(pieces("```\nx\n```", inside)).toContain("mark 6-9 sg-syntax");
+  });
+
+  test("display math's source is set as code, with its delimiters muted", () => {
+    expect(pieces("$$\nx\n$$")).toEqual([
+      "line 0 sg-code-line sg-code-first",
+      "line 3 sg-code-line",
+      "line 5 sg-code-line sg-code-last",
+      "mark 0-2 sg-syntax",
+      "mark 5-7 sg-syntax",
+      "mark 0-2 sg-mono",
+      "mark 3-4 sg-mono",
+      "mark 5-7 sg-mono",
+    ]);
   });
 
   test("an indented block is set as code", () => {

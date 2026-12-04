@@ -79,7 +79,7 @@ export const misspellings = StateField.define<DecorationSet>({
 
 /** Syntax whose text isn't prose, and so isn't checked. */
 const unchecked =
-  /^(InlineCode|FencedCode|CodeBlock|URL|Autolink|LinkLabel|LinkReference|HTMLTag|HTMLBlock|Comment|CommentBlock|ProcessingInstruction|ProcessingInstructionBlock)$/;
+  /^(InlineCode|FencedCode|CodeBlock|InlineMath|MathBlock|URL|Autolink|LinkLabel|LinkReference|HTMLTag|HTMLBlock|Comment|CommentBlock|ProcessingInstruction|ProcessingInstructionBlock)$/;
 
 /** Whether a stretch of the document is prose, as opposed to code, an address or front matter. */
 export function isProse(state: EditorState, from: number, to: number): boolean {

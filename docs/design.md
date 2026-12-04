@@ -11,11 +11,12 @@ The component knows nothing about its host. Its first host is a VS Code extensio
 * Render Markdown in place in a single pane, revealing the syntax at the cursor (see Appearance).
 * Never reformat text the user didn't edit. List markers (`*` and `-` mean different things to some authors), table alignment, line breaks and blank lines survive a save byte for byte.
 * Handle CommonMark and GitHub-flavoured Markdown, including a list that directly follows a paragraph, and fenced quotes opened and closed by `>>>` on a line of its own.
-* Highlight notes: a note opens with a `$` followed directly by a letter, such as `$Note check this$`, and closes at the next `$`, or runs to the end of its paragraph. It ends early before a `$` that opens another note, and before a `]` that closes a link it is in. A `$` followed by a digit or space opens nothing, so prices stay plain text. A `$` in a code span or escaped with a backslash doesn't close a note.
+* Highlight notes: a note opens with a `$` followed directly by a letter, such as `$Note check this$`, and closes at the next `$`, or runs to the end of its paragraph. It ends early before a `$` that opens another note, and before a `]` that closes a link it is in. A `$` followed by a digit or space opens nothing, so prices stay plain text. A `$` in a code span or escaped with a backslash doesn't close a note. A note also ends early before a `$` that opens inline math (see Math).
 * Spell-check through the host, and add words through it, so that a host can use the dictionaries the user already has.
 * Offer a theme setting of Light, Dark or System, where System follows the host.
 * Show unstaged changes in the rendered view, and stage them there, a change at a time. Show staged changes in a view of their own, and unstage them there.
 * Draw a fenced block of Mermaid code as its diagram (see Diagrams).
+* Typeset math written as GitHub writes it (see Math).
 
 ## Line numbers
 
@@ -50,7 +51,7 @@ The component knows nothing about its host. Its first host is a VS Code extensio
 ## Appearance
 
 * Nothing animates. Nothing on screen moves as state changes, except where live preview reveals syntax at the cursor, which it can't avoid.
-* A reveal scope setting says how much syntax the cursor reveals: the syntax on every source line the selection touches (line scope, the default), or only the syntax of the constructs the selection touches (construct scope; see Revealing constructs). Line scope is the steadier of the two. A source line is usually a paragraph or a list item, so moving the cursor within one never moves text, and moving between them shifts only the line left and the line entered. Construct scope shows less raw source, but moves text each time the cursor enters or leaves a construct, which is worse while typing. In either scope, a table, fenced block or setext heading is revealed whole.
+* A reveal scope setting says how much syntax the cursor reveals: the syntax on every source line the selection touches (line scope, the default), or only the syntax of the constructs the selection touches (construct scope; see Revealing constructs). Line scope is the steadier of the two. A source line is usually a paragraph or a list item, so moving the cursor within one never moves text, and moving between them shifts only the line left and the line entered. Construct scope shows less raw source, but moves text each time the cursor enters or leaves a construct, which is worse while typing. In either scope, a table, fenced block, block of display math or setext heading is revealed whole.
 * A line that holds nothing but syntax takes up no room while its construct's source isn't shown: a fenced block's closing fence, its opening fence when that names no language, a setext heading's underline, and a fenced quote's `>>>` lines. The opening fence of a block that names a language keeps its row, which shows the language and is where it is edited; an empty block keeps its opening fence too, so that it still has a row. A fenced quote's opening `>>>` can carry nothing else, so it is hidden like a fence that names no language, but is kept when the quote is empty, and when the quote is never closed, since the quote then runs to the end of the document and the fence is what says so. Each of a fenced quote's `>>>` lines is a construct of its own, in either scope, rather than part of the quote, because a quote can run for pages and entering it shouldn't move lines far from the cursor. Such a line comes back when the cursor or a selection enters its construct, or while a change on or next to it is waiting to be reviewed. Up and Down stop on a hidden line rather than pass it: the cursor moves onto the line, which shows it, so the text moves as the cursor arrives rather than after, and the next Up or Down goes on into the construct. The cursor lands at the end of the line's syntax coming from below and at its start coming from above, and keeps the column it had, so that a run of Up or Down presses comes back to that column on the far side. An edit made from outside the construct that would change a hidden line, join another line to it or move a line past it, as Backspace at the start of the line below a closing fence would, isn't made; the cursor moves onto the line instead, to the same place Up or Down would put it, which shows it, and the same key then acts in view.
 * Headings are larger than the text, and keep their size whether or not the cursor is on them. A row's height changes only when a line becomes or stops being a heading.
 * The component has light and dark palettes of its own, and never takes its colours from the host.
@@ -67,7 +68,8 @@ In construct scope, each piece of syntax belongs to one construct, and is shown 
 * A backslash escape is a construct of its own: the backslash and the character it escapes.
 * An ATX heading's `#` marks, opening and closing, belong to the whole heading, so the cursor anywhere in a heading shows them. Syntax inside a heading, such as emphasis, belongs to its own construct as usual.
 * A list item's marker, with the space after it, is a construct of its own, and so is a task's box (`[ ]`), each `>` of a quote with the space after it, a fenced quote's `>>>` line and a thematic break. The cursor anywhere else in a list item or quote leaves its marks rendered. These marks sit in boxes of fixed width, so showing them changes a glyph but never moves text.
-* A table or a fenced block is one construct: the cursor anywhere in it shows all of its source.
+* Inline math is a construct of its own, from its opening delimiter to its closing one.
+* A table, a fenced block or a block of display math is one construct: the cursor anywhere in it shows all of its source.
 * A setext heading's underline, while it isn't hidden (see Appearance), a link reference definition, a hard break's backslash and HTML are always shown as typed, in either scope.
 
 Plain text has no syntax, so a cursor in a plain word reveals nothing.
@@ -83,6 +85,20 @@ A fenced block whose info string names `mermaid` is drawn as the diagram its cod
 * A diagram is drawn in the document's font, at the size of its text, in colours from the editor's palette, and drawn again when the palette changes. It is flat, like the rest of the document, and drawn at its own size, centred in the column, and scaled down to fit.
 * Mermaid is loaded the first time a document has a diagram to draw, as a grammar is, so that a document without one doesn't pay for it.
 * Mermaid lays a diagram out on the page, measuring its text as it goes, and styles it with a style element and style attributes. A content security policy like a VS Code webview's allows neither, and would leave the text to be measured unstyled. So while Mermaid draws, the component stands in for the page's `createElement` and `setAttribute`: a new style element gets the nonce the editor was given, and a style attribute is set through the CSS object model, which a policy leaves open to scripts. The finished SVG's styles are put on the page the same way, so a host needn't loosen its policy for diagrams.
+
+## Math
+
+Math is written as GitHub writes it, and typeset by KaTeX.
+
+* Display math is a block between two lines that hold nothing but `$$`, a line that starts and ends with `$$` with TeX between, or a fenced block whose info string names `math`. A `$$` line can be indented by up to three spaces and can interrupt a paragraph, as a fence can. A block opened by `$$` and never closed runs to the end of its container, as a fenced block does.
+* Inline math is `` $`…`$ ``: a `$`, a run of backticks, the TeX, a run of as many backticks and a `$`, all on one line. It can hold any TeX. Single dollar signs belong to notes, so `$…$` is never math: `$Note check this$` and `$RK x=1$` are notes, and `$5` and `$5 and $10` are plain text.
+* A note ends before a `$` that opens inline math, as it does before one that opens another note, rather than taking that `$` as its closing one. So in `` $RK see $`x^2`$ `` the note is `$RK see `, followed by the math.
+* Display math is typeset in place of its lines while its source isn't shown, as a diagram is drawn (see Diagrams), and follows the same rules: its lines are hidden, with no rows or numbers, Up and Down stop on them, an edit from outside the block that would change one moves the cursor onto it, a click on the typeset math puts the cursor at the start of the TeX, and a change in the block that is waiting to be reviewed keeps the source shown. While the source is shown, the math is typeset below it, and again as the TeX changes, and the source is set as code, with its `$$` muted. Only a closed block at the top level of the document, with TeX in it, is typeset; one in a list item or quote is shown as source.
+* Inline math is typeset in place of its source while its source isn't shown. Its source is shown as code, with its delimiters muted, and without the typeset math beside it, since inline math sits in the text and anything beside it would move the text after it.
+* TeX that KaTeX can't typeset is shown as "Unable to render math", with KaTeX's message, in display math. Inline, its source is shown as typed, in the error colour, with KaTeX's message as its tooltip.
+* Math is set in KaTeX's fonts, a tenth larger than the text, since their x-height is smaller than Source Serif 4's, and in the text's colour. Display math is centred in the column, and scrolls sideways if it is wider than the column. Math is left out of spell-checking.
+* KaTeX is loaded the first time a document has math to typeset, as Mermaid is, so that a document without any doesn't pay for it. Until it arrives, inline math shows its source.
+* KaTeX styles what it draws through the CSS object model, which a content security policy leaves open to scripts, except for a few style attributes on its MathML, which the component sets through the CSS object model as it does for Mermaid. KaTeX's stylesheet and fonts are in `sigil/fonts.css`, which the host serves from its own files along with the editor's other fonts, so a policy that allows the host's own styles and fonts allows them. A browser fetches a font only when a page uses it, so a document without math fetches none of KaTeX's.
 
 ## Host interface
 
@@ -124,7 +140,7 @@ Staging can mark changes as reviewed: changes someone else made, such as a codin
 
 The repository holds a demo page: a plain web page that hosts the component in a browser, with a host of its own.
 
-* It loads sample documents chosen to exercise the hard cases: tables, nested lists, fences, diagrams, front matter, long lines and a long manuscript.
+* It loads sample documents chosen to exercise the hard cases: tables, nested lists, fences, diagrams, math, front matter, long lines and a long manuscript.
 * Its spell-checker is a stub with a fixed word list.
 * Its Line length control offers measures from 45 to 90 characters, and the full width of the view.
 * It holds the index and `HEAD` in memory, switches between the Unstaged and Staged views, and has an Unstage all button that puts `HEAD`'s text back in the index, standing in for a host's own way of unstaging a whole file. One sample is a file that isn't in the index.
@@ -146,7 +162,7 @@ The VS Code extension is a thin wrapper: a `CustomTextEditorProvider` that shows
 * VS Code's Git extension has no public API for staging part of a file, so the extension runs `git` itself. It watches `.git/index` and `HEAD` so that staging done elsewhere reaches the view.
 * Staging requires the document to be saved, as the extension's own hunk staging does. Stage in a document with unsaved edits is refused, and the extension sends the index back so that the change is shown again. Unstaging works on the index and `HEAD` alone, so it needs no save.
 * Spell-checking runs `cspell-lib`, the engine Code Spell Checker is built on, in the extension host. It reads `cspell.json` files itself, and the extension passes in VS Code's `cSpell.*` settings (`cSpell.language`, `cSpell.import`, `cSpell.customDictionaries` with `${workspaceFolder}` resolved, `cSpell.userWords`) as overrides. "Add to dictionary" writes where Code Spell Checker would, so a word added in either editor is known to both.
-* The webview's content security policy allows scripts from the extension's own files (`webview.cspSource`), so that a language's grammar, or Mermaid, can be loaded when a document first needs it.
+* The webview's content security policy allows scripts, styles and fonts from the extension's own files (`webview.cspSource`), so that a language's grammar, Mermaid or KaTeX can be loaded when a document first needs it, and KaTeX's fonts when math first uses them.
 * The extension reports VS Code's theme as light or dark, from the `vscode-light` and `vscode-dark` classes on the webview's body, so System follows VS Code, which can itself follow the operating system.
 
 ## Open questions

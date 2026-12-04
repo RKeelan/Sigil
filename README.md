@@ -60,7 +60,9 @@ The editor shows the changes between the index and the document, with buttons to
 
 A fenced block of Mermaid code is drawn as its diagram. Mermaid, like the grammar of a fenced block's language, is loaded by a dynamic `import()` the first time a document needs it, so a host bundles the component with code splitting. [Diagrams](docs/design.md#diagrams) explains how they draw under a content security policy that allows styles only with the `nonce` option's nonce.
 
-`sigil/fonts.css` loads the fonts the editor is set in, Source Serif 4 and IBM Plex Mono. The editor's size is the font size of the element it is put in.
+Math written as GitHub writes it, in `$$` blocks, `math` fences and `` $`…`$ ``, is typeset by KaTeX, which is loaded the same way. Single dollar signs are left to highlight notes, so `$…$` isn't math. [Math](docs/design.md#math) gives the rules.
+
+`sigil/fonts.css` loads the fonts the editor is set in, Source Serif 4 and IBM Plex Mono, and KaTeX's styles and fonts for math. The editor's size is the font size of the element it is put in.
 
 ## Commands
 

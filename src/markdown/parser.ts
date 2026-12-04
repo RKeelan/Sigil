@@ -15,6 +15,7 @@ import {
   parseCode,
 } from "@lezer/markdown";
 import { fenceLanguage, fenceName } from "./languages.ts";
+import { math } from "./math.ts";
 import { notes } from "./notes.ts";
 
 const fenceLine = /^>>>[ \t]*$/;
@@ -105,17 +106,19 @@ const fencedMarkdown = commonmark.configure([
   GFM,
   fencedQuote,
   notes,
+  math,
   fencedCode,
 ]);
 
 /**
- * The Markdown parser: CommonMark with GitHub's extensions, fenced quotes and notes, and the code
- * in fenced blocks parsed in its own language.
+ * The Markdown parser: CommonMark with GitHub's extensions, fenced quotes, notes and math, and
+ * the code in fenced blocks parsed in its own language.
  */
 export const markdownParser = commonmark.configure([
   GFM,
   fencedQuote,
   notes,
+  math,
   fencedCode,
   { props: [languageDataProp.add({ Document: data })] },
 ]);

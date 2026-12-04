@@ -39,6 +39,7 @@ export const pointerDown = StateField.define<boolean>({
 const wholeBlocks = new Set([
   "Table",
   "FencedCode",
+  "MathBlock",
   "SetextHeading1",
   "SetextHeading2",
 ]);
@@ -75,7 +76,8 @@ export interface Revealed {
   scope: RevealScope;
   /**
    * In line scope, the lines the selection touches, widened to the whole of a table, fenced
-   * block or setext heading. In construct scope, the selection's own ranges.
+   * block, block of display math or setext heading. In construct scope, the selection's own
+   * ranges.
    */
   spans: readonly Span[];
 }

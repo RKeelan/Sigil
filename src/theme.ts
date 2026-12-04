@@ -33,6 +33,7 @@ const palettes: Record<Palette, Record<string, string>> = {
     "--sg-selection": "#c8d1e0",
     "--sg-match": "#dcc6e3",
     "--sg-misspelt": "#c8372d",
+    "--sg-error": "#c8372d",
     "--sg-surface": "#f9f5ec",
     "--sg-added": "#d1e4ce",
     "--sg-added-text": "#a6d4a1",
@@ -61,6 +62,7 @@ const palettes: Record<Palette, Record<string, string>> = {
     "--sg-selection": "#645745",
     "--sg-match": "#4b3858",
     "--sg-misspelt": "#ee6b5f",
+    "--sg-error": "#ee6b5f",
     "--sg-surface": "#2b2b2b",
     "--sg-added": "#213825",
     "--sg-added-text": "#315f38",
@@ -320,6 +322,34 @@ const styles = EditorView.theme({
   '.sg-diagram [filter*="drop-shadow"]': { filter: "none" },
   ".sg-diagram-error": { textAlign: "left", color: "var(--sg-muted)" },
   ".sg-diagram-detail": {
+    fontFamily: mono,
+    fontSize: "0.8em",
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
+  },
+
+  // Math, typeset by KaTeX, whose own styles and fonts the host's stylesheet loads (see
+  // fonts.css). KaTeX's fonts have a smaller x-height than the text's, so math is set a tenth
+  // larger than the text to match it. It takes the text's colour. Inline math's own leading is
+  // left out, so that math no taller than the text leaves its line the height of any other.
+  ".sg-math .katex, .sg-math-block .katex": { fontSize: "1.1em" },
+  ".sg-math .katex": { lineHeight: "1" },
+  ".sg-math-source": { fontFamily: mono, fontSize: "0.9em" },
+  ".sg-math.sg-math-error": {
+    fontFamily: mono,
+    fontSize: "0.9em",
+    color: "var(--sg-error)",
+  },
+  // Display math is centred in the column, as a diagram is, and scrolls if it is wider.
+  ".sg-math-block": {
+    padding: "0.5em 1.4em 0.5em var(--sg-pad)",
+    cursor: "text",
+    overflowX: "auto",
+    overflowY: "hidden",
+  },
+  ".sg-math-block .katex-display": { margin: "0" },
+  ".sg-math-block.sg-math-error": { color: "var(--sg-muted)" },
+  ".sg-math-detail": {
     fontFamily: mono,
     fontSize: "0.8em",
     whiteSpace: "pre-wrap",

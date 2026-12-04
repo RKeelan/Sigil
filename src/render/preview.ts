@@ -11,6 +11,7 @@ import {
 import { frontMatterEnd } from "../markdown/parser.ts";
 import { widgetDOM } from "./dom.ts";
 import { syntaxLines } from "./hidden.ts";
+import { loadKatex } from "./math.ts";
 import { measureIn, remeasure } from "./measure.ts";
 import {
   buildPieces,
@@ -55,6 +56,10 @@ class SpecWidget extends WidgetType {
       // A picture's height isn't known until it loads.
       dom.addEventListener("load", () => view.requestMeasure());
       dom.addEventListener("error", () => view.requestMeasure());
+    } else if (this.spec.type === "math") {
+      // Nor is math's until KaTeX has loaded and typeset it.
+      const measure = () => view.requestMeasure();
+      loadKatex().then(measure, measure);
     }
     return dom;
   }
@@ -199,9 +204,12 @@ function enterCell(view: EditorView, target: HTMLElement): boolean {
   return true;
 }
 
-/** Puts the cursor at the start of the source of the diagram that was clicked. */
-function enterDiagram(view: EditorView, diagram: HTMLElement): boolean {
-  const pos = view.posAtDOM(diagram);
+/**
+ * Puts the cursor at the start of the source of the diagram or display math that was clicked:
+ * the line after the opening fence or `$$`, or the TeX after the `$$` of a block on one line.
+ */
+function enterDrawing(view: EditorView, drawing: HTMLElement): boolean {
+  const pos = view.posAtDOM(drawing);
   const tree = syntaxTree(view.state);
   for (const side of [1, -1] as const) {
     for (
@@ -209,11 +217,11 @@ function enterDiagram(view: EditorView, diagram: HTMLElement): boolean {
       node.parent;
       node = node.parent
     ) {
-      if (node.name !== "FencedCode") continue;
+      if (node.name !== "FencedCode" && node.name !== "MathBlock") continue;
       const fence = view.state.doc.lineAt(node.from);
-      view.dispatch({
-        selection: { anchor: Math.min(fence.to + 1, node.to) },
-      });
+      const anchor =
+        fence.to >= node.to ? node.from + 2 : Math.min(fence.to + 1, node.to);
+      view.dispatch({ selection: { anchor } });
       view.focus();
       return true;
     }
@@ -225,10 +233,12 @@ const pointer = EditorView.domEventHandlers({
   mousedown(event, view) {
     if (event.button !== 0) return false;
     const target = event.target as HTMLElement;
-    const diagram = target.closest?.<HTMLElement>(".sg-diagram");
-    if (diagram && view.dom.contains(diagram)) {
+    const drawing = target.closest?.<HTMLElement>(
+      ".sg-diagram, .sg-math-block",
+    );
+    if (drawing && view.dom.contains(drawing)) {
       event.preventDefault();
-      return enterDiagram(view, diagram);
+      return enterDrawing(view, drawing);
     }
     if (target.closest?.(".sg-task") && view.dom.contains(target)) {
       const box = target.closest<HTMLElement>(".sg-task") as HTMLElement;

@@ -37,9 +37,9 @@ export async function buildDemo(): Promise<Site> {
 
   // The bundler puts the fonts into the styles as data. Each is written out as a file of its own,
   // so that a browser fetches only the subsets a page uses. Every browser the editor runs in
-  // reads WOFF2, so the WOFF copies given as fallbacks are left out.
+  // reads WOFF2, so the WOFF and TrueType copies given as fallbacks are left out.
   styles = styles.replace(
-    /,\s*url\(data:font\/woff;base64,[^)]*\)\s*format\([^)]*\)/g,
+    /,\s*url\(data:font\/(woff|ttf);base64,[^)]*\)\s*format\([^)]*\)/g,
     "",
   );
   let fonts = 0;
@@ -66,13 +66,15 @@ export async function buildDemo(): Promise<Site> {
 
   // The fonts are redistributed with the site, so the page carries their licences.
   const licences = await Promise.all(
-    ["@fontsource-variable/source-serif-4", "@fontsource/ibm-plex-mono"].map(
-      async (name) => {
-        const file = join(root, "node_modules", name, "LICENSE");
-        const text = (await Bun.file(file).text()).replaceAll("-->", "- ->");
-        return `${name}\n\n${text.trim()}`;
-      },
-    ),
+    [
+      "@fontsource-variable/source-serif-4",
+      "@fontsource/ibm-plex-mono",
+      "katex",
+    ].map(async (name) => {
+      const file = join(root, "node_modules", name, "LICENSE");
+      const text = (await Bun.file(file).text()).replaceAll("-->", "- ->");
+      return `${name}\n\n${text.trim()}`;
+    }),
   );
   const notice = `<!--\nThis site serves fonts under the following licences.\n\n${licences.join("\n\n")}\n-->`;
 

@@ -26,7 +26,8 @@ interface Edit {
 }
 
 /** Blocks whose lines Enter doesn't continue. */
-const verbatim = /^(FencedCode|CodeBlock|Table|HTMLBlock|CommentBlock)$/;
+const verbatim =
+  /^(FencedCode|CodeBlock|MathBlock|Table|HTMLBlock|CommentBlock)$/;
 
 /** The text that continues a line's quotes: its prefix with list markers blanked out. */
 function quotePrefix(line: Line, prefix: Prefix, to: number): string {

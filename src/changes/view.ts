@@ -250,7 +250,10 @@ function touchesTable(state: EditorState, from: number, to: number): boolean {
     to: state.doc.line(to).to,
     enter(node) {
       if (node.name === "Table") found = true;
-      return !found && !/^(Paragraph|FencedCode|CodeBlock)$/.test(node.name);
+      return (
+        !found &&
+        !/^(Paragraph|FencedCode|CodeBlock|MathBlock)$/.test(node.name)
+      );
     },
   });
   return found;

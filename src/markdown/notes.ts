@@ -1,4 +1,5 @@
 import type { InlineContext, MarkdownConfig } from "@lezer/markdown";
+import { inlineMathAt } from "./math.ts";
 
 const dollar = 36;
 const backslash = 92;
@@ -36,9 +37,9 @@ function codeSpanEnd(text: string, pos: number): number {
 /**
  * Where the note that opens at `start` ends, as a position in `text`, and whether a `$` closes
  * it. A note runs to the next `$` that isn't followed by a letter, which closes it. It ends
- * without one before a `$` that opens another note, before a `]` that may close a link the note
- * is in, and at the end of the paragraph. A `$` in a code span or escaped by a backslash doesn't
- * close a note.
+ * without one before a `$` that opens another note or inline math, before a `]` that may close a
+ * link the note is in, and at the end of the paragraph. A `$` in a code span or escaped by a
+ * backslash doesn't close a note.
  */
 function noteEnd(
   text: string,
@@ -57,7 +58,8 @@ function noteEnd(
         i = end;
       }
     } else if (ch === dollar) {
-      if (opensNote(text, i)) return { end: i, closed: false };
+      if (opensNote(text, i) || inlineMathAt(text, i))
+        return { end: i, closed: false };
       return { end: i + 1, closed: true };
     } else if (ch === closeBracket && inLink) {
       return { end: i, closed: false };

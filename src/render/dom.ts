@@ -1,3 +1,4 @@
+import { fillMath } from "./math.ts";
 import {
   buildPieces,
   type Cell,
@@ -45,6 +46,11 @@ export function widgetDOM(spec: WidgetSpec, doc: Document): HTMLElement {
       return element(doc, "span", "sg-rule");
     case "bar":
       return element(doc, "span", "sg-box sg-quote");
+    case "math": {
+      const dom = element(doc, "span", "sg-math");
+      void fillMath(dom, spec, false);
+      return dom;
+    }
     case "row":
       return rowDOM(spec, doc);
   }

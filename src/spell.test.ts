@@ -68,6 +68,12 @@ describe("isProse", () => {
     expect(prose("---\nwrod: 1\n---\n", "wrod")).toBe(false);
     expect(prose("[wrod]: http://a.b", "wrod")).toBe(false);
   });
+
+  test("leaves out math, but not notes", () => {
+    expect(prose("so $`\\wrod{x}`$ here", "wrod")).toBe(false);
+    expect(prose("$$\n\\wrod\n$$", "wrod")).toBe(false);
+    expect(prose("a $Note wrod this$", "wrod")).toBe(true);
+  });
 });
 
 describe("in the editor", () => {

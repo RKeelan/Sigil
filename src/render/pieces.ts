@@ -25,6 +25,8 @@ export type WidgetSpec =
   | { type: "image"; src: string; alt: string }
   | { type: "rule" }
   | { type: "bar" }
+  /** Inline math: its TeX, and its source as typed, delimiters included. */
+  | { type: "math"; tex: string; text: string }
   | {
       type: "row";
       kind: "header" | "delimiter" | "body";
@@ -158,6 +160,7 @@ function blocks(
           return false;
         case "FencedCode":
         case "CodeBlock":
+        case "MathBlock":
           code(node.node, src, from, to, reveal, mono, out);
           return false;
         case "HorizontalRule":
@@ -284,6 +287,13 @@ function code(
     out.push({ kind: "line", at: line.from, cls });
     mono.add(line.from);
   });
+  if (node.name === "MathBlock") {
+    // Display math is set as code while its source is shown, which is whenever it isn't
+    // typeset in place of its lines, so its delimiters are always in view.
+    for (const delimiter of node.getChildren("MathMark"))
+      out.push(mark(delimiter, "sg-syntax"));
+    return;
+  }
   if (node.name !== "FencedCode") return;
   const shown = reveal(node.from, node.to);
   for (let child = node.firstChild; child; child = child.nextSibling) {
@@ -336,6 +346,11 @@ function inline(
     case "Note":
       out.push(mark(node, "sg-note"));
       return;
+    case "InlineMath":
+      return inlineMath(node.node, src, shown(), out);
+    case "MathMark":
+      out.push(mark(node, "sg-syntax"));
+      return false;
     case "NoteMark":
       // Both dollar signs stay in view as part of the note.
       return false;
@@ -402,6 +417,36 @@ function link(node: SyntaxNode, src: Source, shown: boolean, out: Piece[]) {
   syntax({ from: close.from, to: node.to }, shown, out);
 }
 
+/**
+ * Inline math is typeset in place of its source, and its source, set as code with its delimiters
+ * muted, is shown instead while the selection reveals it.
+ */
+function inlineMath(
+  node: SyntaxNode,
+  src: Source,
+  shown: boolean,
+  out: Piece[],
+): boolean | undefined {
+  const open = node.firstChild;
+  const close = node.lastChild;
+  if (!open || !close || open === close) return false;
+  if (shown) {
+    out.push(mark(node, "sg-math-source"));
+    return;
+  }
+  out.push({
+    kind: "widget",
+    from: node.from,
+    to: node.to,
+    spec: {
+      type: "math",
+      tex: src.doc.sliceString(open.to, close.from),
+      text: src.doc.sliceString(node.from, node.to),
+    },
+  });
+  return false;
+}
+
 function image(node: SyntaxNode, src: Source, shown: boolean, out: Piece[]) {
   const marks = node.getChildren("LinkMark");
   const url = node.getChild("URL");
@@ -449,8 +494,13 @@ function cellWidth(
   for (const piece of cell.pieces) {
     if (piece.kind === "line") continue;
     bounds.add(piece.from).add(piece.to);
-    // A picture's size isn't known here, and inline code is padded.
-    if (piece.kind === "widget") width += 8;
+    // A picture's size isn't known here, nor is typeset math's, which is taken to be about as
+    // wide as its TeX. Inline code is padded.
+    if (piece.kind === "widget")
+      width +=
+        piece.spec.type === "math"
+          ? measure(piece.spec.tex, { bold: false, italic: true, code: false })
+          : 8;
     else if (piece.kind === "mark" && piece.cls === "sg-code") width += 0.5;
   }
   const stops = [...bounds].sort((a, b) => a - b);

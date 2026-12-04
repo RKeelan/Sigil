@@ -19,17 +19,26 @@ import {
   type DecorationSet,
   EditorView,
   keymap,
+  type WidgetType,
 } from "@codemirror/view";
 import type { SyntaxNode, Tree } from "@lezer/common";
 import { frontMatterEnd } from "../markdown/parser.ts";
 import type { Palette } from "../theme.ts";
 import { DiagramWidget, isDiagram } from "./diagram.ts";
+import { isMathFence, MathWidget } from "./math.ts";
 import type { Span } from "./pieces.ts";
 import { revealed, touches } from "./reveal.ts";
 
+/** A block that is drawn in place of its source: a diagram, or display math. */
+export interface Drawn {
+  kind: "diagram" | "math";
+  /** The diagram's code, or the math's TeX. */
+  source: string;
+}
+
 /**
  * A line that is left out of the view while the construct it belongs to doesn't show its source:
- * a line that holds nothing but syntax, or a line of a diagram, which is drawn in its place.
+ * a line that holds nothing but syntax, or a line of a block that is drawn in its place.
  */
 export interface HiddenLine {
   /** The start of the line. */
@@ -38,8 +47,8 @@ export interface HiddenLine {
   to: number;
   /** The construct the line belongs to. */
   block: Span;
-  /** The source of the diagram the line's block is drawn as, if it is drawn as one. */
-  diagram?: string;
+  /** What the line's block is drawn as, if it is drawn. */
+  drawn?: Drawn;
 }
 
 /**
@@ -128,44 +137,93 @@ function quoteFences(node: SyntaxNode, doc: Text, out: HiddenLine[]) {
 }
 
 /**
- * The lines of a fenced block that is drawn as a diagram: a closed block of Mermaid code at the
- * top level of the document. A block in a list item or quote is shown as code, since its lines
- * carry the item's indentation or the quote's marks. Returns false, and finds nothing, for any
- * other block.
+ * The text of the lines between `first` and `last`, each without more of its indentation than
+ * the opening delimiter has, as CommonMark says of a fenced block's code.
  */
-function diagramLines(node: SyntaxNode, doc: Text, out: HiddenLine[]): boolean {
-  const info = node.getChild("CodeInfo");
-  const open = node.firstChild;
-  const close = node.lastChild;
-  if (
-    node.parent?.name !== "Document" ||
-    !info ||
-    !isDiagram(doc.sliceString(info.from, info.to)) ||
-    open?.name !== "CodeMark" ||
-    close?.name !== "CodeMark" ||
-    close === open
-  )
-    return false;
-  const first = doc.lineAt(open.from);
-  const last = doc.lineAt(close.from);
-  if (last.number < first.number + 2 || !bareAfter(last, close.to))
-    return false;
-  // Each line of code loses as much of its indentation as the opening fence has, as CommonMark
-  // says.
-  const indent = open.from - first.from;
+function between(doc: Text, first: Line, last: Line, open: number): string {
+  const indent = open - first.from;
   const code: string[] = [];
   for (let n = first.number + 1; n < last.number; n++) {
     const text = doc.line(n).text;
     const spaces = (/^ */.exec(text) as RegExpExecArray)[0].length;
     code.push(text.slice(Math.min(indent, spaces)));
   }
+  return code.join("\n");
+}
+
+/** Every line of a block that is drawn, from its first line to its last, as drawn. */
+function drawnLines(
+  node: SyntaxNode,
+  doc: Text,
+  first: Line,
+  last: Line,
+  drawn: Drawn,
+  out: HiddenLine[],
+) {
   const block = { from: node.from, to: node.to };
-  const diagram = code.join("\n");
   for (let n = first.number; n <= last.number; n++) {
     const line = doc.line(n);
-    out.push({ from: line.from, to: line.to, block, diagram });
+    out.push({ from: line.from, to: line.to, block, drawn });
   }
+}
+
+/**
+ * The lines of a fenced block that is drawn: a closed block of Mermaid code, drawn as a diagram,
+ * or of math, typeset as display math, at the top level of the document. A block in a list item
+ * or quote is shown as code, since its lines carry the item's indentation or the quote's marks.
+ * Returns false, and finds nothing, for any other block.
+ */
+function drawnFence(node: SyntaxNode, doc: Text, out: HiddenLine[]): boolean {
+  const info = node.getChild("CodeInfo");
+  const open = node.firstChild;
+  const close = node.lastChild;
+  if (
+    node.parent?.name !== "Document" ||
+    !info ||
+    open?.name !== "CodeMark" ||
+    close?.name !== "CodeMark" ||
+    close === open
+  )
+    return false;
+  const language = doc.sliceString(info.from, info.to);
+  const kind = isDiagram(language)
+    ? "diagram"
+    : isMathFence(language)
+      ? "math"
+      : null;
+  if (!kind) return false;
+  const first = doc.lineAt(open.from);
+  const last = doc.lineAt(close.from);
+  if (last.number < first.number + 2 || !bareAfter(last, close.to))
+    return false;
+  const source = between(doc, first, last, open.from);
+  drawnLines(node, doc, first, last, { kind, source }, out);
   return true;
+}
+
+/**
+ * The lines of a block of display math at the top level of the document, which is typeset in
+ * their place, once it is closed and has TeX in it. A block in a list item or quote is shown as
+ * source, as a fenced block there is.
+ */
+function mathLines(node: SyntaxNode, doc: Text, out: HiddenLine[]) {
+  const open = node.firstChild;
+  const close = node.lastChild;
+  if (
+    node.parent?.name !== "Document" ||
+    open?.name !== "MathMark" ||
+    close?.name !== "MathMark" ||
+    close === open
+  )
+    return;
+  const first = doc.lineAt(open.from);
+  const last = doc.lineAt(close.from);
+  const source =
+    first.number === last.number
+      ? doc.sliceString(open.to, close.from)
+      : between(doc, first, last, open.from);
+  if (!source.trim()) return;
+  drawnLines(node, doc, first, last, { kind: "math", source }, out);
 }
 
 /** Blocks that can't hold a fenced block or a setext heading. */
@@ -176,7 +234,8 @@ const leaves =
  * The lines in a document that can be left out of the view: the lines that hold nothing but
  * syntax, which are the closing fence of a fenced block, its opening fence when that names no
  * language, the underline of a setext heading, and the `>>>` lines of a fenced quote; and every
- * line of a block that is drawn as a diagram. They are in the order they appear in the document.
+ * line of a block that is drawn as a diagram or typeset as display math. They are in the order
+ * they appear in the document.
  */
 export function hideableLinesIn(doc: Text, tree: Tree): HiddenLine[] {
   const out: HiddenLine[] = [];
@@ -191,8 +250,9 @@ export function hideableLinesIn(doc: Text, tree: Tree): HiddenLine[] {
         return;
       }
       if (node.name === "FencedCode") {
-        if (!diagramLines(node.node, doc, out)) fenceLines(node.node, doc, out);
-      } else if (/^SetextHeading\d$/.test(node.name))
+        if (!drawnFence(node.node, doc, out)) fenceLines(node.node, doc, out);
+      } else if (node.name === "MathBlock") mathLines(node.node, doc, out);
+      else if (/^SetextHeading\d$/.test(node.name))
         underline(node.node, doc, out);
       else return !leaves.test(node.name);
       return false;
@@ -209,7 +269,7 @@ interface Hidden {
   candidates: readonly HiddenLine[];
   /** The lines left out of the view. */
   lines: readonly HiddenLine[];
-  /** The last lines of the diagrams whose source is shown, below which they are drawn. */
+  /** The last lines of the drawn blocks whose source is shown, below which they are drawn. */
   shown: readonly HiddenLine[];
   palette: Palette;
   decorations: DecorationSet;
@@ -224,25 +284,24 @@ function hiddenOf(
   const shown = (line: HiddenLine) =>
     touches(spans, line.block.from, line.block.to) ||
     keep.some((reason) => reason(state, state.doc.lineAt(line.from).number));
-  // A diagram is drawn in place of all of its lines or none of them.
-  const diagrams = new Set<number>();
+  // A block is drawn in place of all of its lines or none of them.
+  const drawings = new Set<number>();
   for (const line of candidates)
-    if (line.diagram !== undefined && shown(line))
-      diagrams.add(line.block.from);
+    if (line.drawn !== undefined && shown(line)) drawings.add(line.block.from);
   return candidates.filter((line) =>
-    line.diagram === undefined ? !shown(line) : !diagrams.has(line.block.from),
+    line.drawn === undefined ? !shown(line) : !drawings.has(line.block.from),
   );
 }
 
-/** The last line of each diagram whose lines aren't hidden. */
-function shownDiagrams(
+/** The last line of each drawn block whose lines aren't hidden. */
+function shownDrawings(
   candidates: readonly HiddenLine[],
   lines: readonly HiddenLine[],
 ): HiddenLine[] {
   const hidden = new Set(lines);
   return candidates.filter(
     (line, i) =>
-      line.diagram !== undefined &&
+      line.drawn !== undefined &&
       !hidden.has(line) &&
       candidates[i + 1]?.block.from !== line.block.from,
   );
@@ -255,14 +314,25 @@ function sameLines(a: readonly HiddenLine[], b: readonly HiddenLine[]) {
       (line, i) =>
         line.from === b[i]?.from &&
         line.to === b[i]?.to &&
-        line.diagram === b[i]?.diagram,
+        sameDrawn(line.drawn, b[i]?.drawn),
     )
   );
 }
 
+function sameDrawn(a: Drawn | undefined, b: Drawn | undefined): boolean {
+  return a?.kind === b?.kind && a?.source === b?.source;
+}
+
+/** The widget a block is drawn as. */
+function drawing(drawn: Drawn, palette: Palette): WidgetType {
+  return drawn.kind === "diagram"
+    ? new DiagramWidget(drawn.source, palette)
+    : new MathWidget(drawn.source);
+}
+
 /**
- * Leaves the hidden lines out of the view, drawing each diagram in place of its lines, and draws
- * a diagram whose source is shown below its source.
+ * Leaves the hidden lines out of the view, drawing each drawn block in place of its lines, and
+ * draws a block whose source is shown below its source.
  */
 function decorate(
   lines: readonly HiddenLine[],
@@ -272,7 +342,7 @@ function decorate(
   const ranges: Range<Decoration>[] = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] as HiddenLine;
-    if (line.diagram === undefined) {
+    if (line.drawn === undefined) {
       ranges.push(
         Decoration.replace({ block: true }).range(line.from, line.to),
       );
@@ -281,13 +351,13 @@ function decorate(
     let last = line;
     while (lines[i + 1]?.block.from === line.block.from)
       last = lines[++i] as HiddenLine;
-    const widget = new DiagramWidget(line.diagram, palette);
+    const widget = drawing(line.drawn, palette);
     ranges.push(
       Decoration.replace({ block: true, widget }).range(line.from, last.to),
     );
   }
   for (const line of shown) {
-    const widget = new DiagramWidget(line.diagram as string, palette);
+    const widget = drawing(line.drawn as Drawn, palette);
     ranges.push(
       Decoration.widget({ block: true, side: 1, widget }).range(line.to),
     );
@@ -304,7 +374,7 @@ function hide(state: EditorState, previous?: Hidden): Hidden {
       ? previous.candidates
       : hideableLinesIn(doc, tree);
   const lines = hiddenOf(state, candidates);
-  const shown = shownDiagrams(candidates, lines);
+  const shown = shownDrawings(candidates, lines);
   if (
     previous &&
     previous.palette === palette &&
@@ -326,9 +396,9 @@ function hide(state: EditorState, previous?: Hidden): Hidden {
 }
 
 /**
- * The lines left out of the view, and the diagrams drawn. Leaving out a line changes the view's
- * height, and so does drawing a diagram, so the decorations have to come from the state and not
- * from a view plugin.
+ * The lines left out of the view, and the diagrams and display math drawn. Leaving out a line
+ * changes the view's height, and so does drawing a block, so the decorations have to come from
+ * the state and not from a view plugin.
  */
 const hidden = StateField.define<Hidden>({
   create: (state) => hide(state),
@@ -465,9 +535,9 @@ const guard = EditorState.transactionFilter.of(
 
 /**
  * Leaves lines that hold nothing but syntax out of the view, so that they take up no room,
- * until the construct they belong to shows its source, and draws diagrams in place of their
- * source in the same way. A hidden line has no row, and so no number in the gutter. Up and Down
- * stop on a hidden line rather than pass it.
+ * until the construct they belong to shows its source, and draws diagrams and display math in
+ * place of their source in the same way. A hidden line has no row, and so no number in the
+ * gutter. Up and Down stop on a hidden line rather than pass it.
  */
 export function syntaxLines(): Extension {
   return [

@@ -2,6 +2,7 @@ import { EditorView, WidgetType } from "@codemirror/view";
 import type { Mermaid, MermaidConfig } from "mermaid";
 import { fenceName } from "../markdown/languages.ts";
 import { colour, type Palette, serif } from "../theme.ts";
+import { withStyles } from "./styles.ts";
 
 /** Whether a fenced block's info string names a language that is drawn as a diagram. */
 export function isDiagram(info: string): boolean {
@@ -116,51 +117,6 @@ function message(error: unknown): string {
 
 let queue: Promise<unknown> = Promise.resolve();
 let drawn = 0;
-
-/**
- * Runs `work` with the page's style elements given the nonce, and style attributes set through
- * the CSS object model. Mermaid lays a diagram out on the page, measuring its text as it goes,
- * and styles it with a style element and style attributes. A content security policy that allows
- * neither, as a VS Code webview's usually doesn't, would leave the text to be measured unstyled,
- * and report each style it blocked. The CSS object model is open to scripts under any policy.
- */
-export async function withStyles<T>(
-  doc: Document,
-  nonce: string | undefined,
-  work: () => Promise<T>,
-): Promise<T> {
-  const window = doc.defaultView;
-  if (!window) return work();
-  const prototype = window.Element.prototype;
-  const setAttribute = prototype.setAttribute;
-  const createElement = doc.createElement;
-  // A DOM may set the attribute itself when the CSS text is set.
-  let setting = false;
-  prototype.setAttribute = function (this: Element, name, value) {
-    if (!setting && name.toLowerCase() === "style" && "style" in this) {
-      setting = true;
-      try {
-        (this as HTMLElement).style.cssText = String(value);
-      } finally {
-        setting = false;
-      }
-      return;
-    }
-    setAttribute.call(this, name, value);
-  };
-  doc.createElement = function (this: Document, ...args: [string]) {
-    const element = createElement.apply(this, args);
-    if (nonce && element.localName === "style") element.nonce = nonce;
-    return element;
-  } as typeof doc.createElement;
-  try {
-    return await work();
-  } finally {
-    prototype.setAttribute = setAttribute;
-    // The document's own method was its prototype's.
-    delete (doc as { createElement?: unknown }).createElement;
-  }
-}
 
 /**
  * Draws a diagram. Mermaid's settings are global, so diagrams are drawn one at a time, each in

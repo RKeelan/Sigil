@@ -87,7 +87,7 @@ describe("lines of syntax", () => {
 /** The diagrams in a document: the source each is drawn from, once for each of its lines. */
 function diagramLines(source: string): (string | undefined)[] {
   const { doc, tree } = sourceOf(source);
-  return hideableLinesIn(doc, tree).map((line) => line.diagram);
+  return hideableLinesIn(doc, tree).map((line) => line.drawn?.source);
 }
 
 describe("lines of a diagram", () => {
@@ -117,6 +117,37 @@ describe("lines of a diagram", () => {
     ]);
     expect(diagramLines("> ```mermaid\n> graph\n> ```")).toEqual([undefined]);
     expect(diagramLines("```js\ngraph\n```")).toEqual([undefined]);
+  });
+});
+
+/** The display math in a document: the TeX each line is typeset from, by kind of drawing. */
+function mathLines(source: string): (string | undefined)[] {
+  const { doc, tree } = sourceOf(source);
+  return hideableLinesIn(doc, tree).map(
+    (line) => line.drawn && `${line.drawn.kind} ${line.drawn.source}`,
+  );
+}
+
+describe("lines of display math", () => {
+  test("are every line of a block between lines of $$, with its TeX", () => {
+    expect(mathLines("a\n\n$$\nx^2\n\\alpha\n$$\n\nb")).toEqual(
+      Array(4).fill("math x^2\n\\alpha"),
+    );
+  });
+
+  test("are the line of a block on one line", () => {
+    expect(mathLines("a\n$$ x^2 $$\nb")).toEqual(["math  x^2 "]);
+  });
+
+  test("are every line of a fenced block of math", () => {
+    expect(mathLines("```math\nx\n```")).toEqual(Array(3).fill("math x"));
+  });
+
+  test("leave a block that is unclosed, empty or in a container as source", () => {
+    expect(mathLines("$$\nx")).toEqual([]);
+    expect(mathLines("$$\n$$")).toEqual([]);
+    expect(mathLines("- a\n\n  $$\n  x\n  $$")).toEqual([]);
+    expect(mathLines("> ```math\n> x\n> ```")).toEqual([undefined]);
   });
 });
 
@@ -172,6 +203,14 @@ describe("hidden lines", () => {
       keepLineShown.of((_state, line) => line === 5),
     ]);
     expect(hidden("", state)).toEqual([]);
+  });
+
+  test("are display math's lines, which are shown when the cursor is in the block", () => {
+    const math = "intro\n\n$$\nx^2\n$$\n\nend";
+    expect(hidden(`¦${math}`)).toEqual([3, 4, 5]);
+    expect(hidden(math.replace("x^2", "x¦^2"))).toEqual([]);
+    expect(hidden("a\n$$x$$\n¦b")).toEqual([2]);
+    expect(hidden("a\n$$x¦$$\nb")).toEqual([]);
   });
 
   test("are kept in view while something wants them shown", () => {

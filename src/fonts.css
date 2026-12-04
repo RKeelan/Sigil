@@ -1,9 +1,12 @@
 /*
  * The fonts the editor is set in: Source Serif 4 for text and IBM Plex Mono for code, both under
- * the SIL Open Font License. A host imports this file, or supplies the fonts some other way.
+ * the SIL Open Font License, and KaTeX's fonts and styles for math, under the MIT License. A host
+ * imports this file, or supplies the fonts some other way. A browser fetches a font only when the
+ * page uses it, so a document without math fetches none of KaTeX's.
  */
 @import "@fontsource-variable/source-serif-4/wght.css";
 @import "@fontsource-variable/source-serif-4/wght-italic.css";
 @import "@fontsource/ibm-plex-mono/400.css";
 @import "@fontsource/ibm-plex-mono/400-italic.css";
 @import "@fontsource/ibm-plex-mono/600.css";
+@import "katex/dist/katex.css";

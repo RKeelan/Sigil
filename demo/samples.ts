@@ -8,6 +8,7 @@ import frontMatter from "./samples/front-matter.md" with { type: "text" };
 import lists from "./samples/lists.md" with { type: "text" };
 import longCode from "./samples/long-code.md" with { type: "text" };
 import longLines from "./samples/long-lines.md" with { type: "text" };
+import math from "./samples/math.md" with { type: "text" };
 import newFile from "./samples/new-file.md" with { type: "text" };
 import tables from "./samples/tables.md" with { type: "text" };
 
@@ -75,6 +76,7 @@ export const samples: Sample[] = [
   { name: "tables", title: "Tables", text: tables },
   { name: "code", title: "Code", text: code },
   { name: "diagrams", title: "Diagrams", text: diagrams },
+  { name: "math", title: "Math", text: math },
   { name: "front-matter", title: "Front matter", text: frontMatter },
   { name: "long-lines", title: "Long lines", text: longLines },
   { name: "long-code", title: "Long code", text: longCode },
