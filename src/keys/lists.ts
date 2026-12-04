@@ -13,7 +13,9 @@ import {
   columnAt,
   type Item,
   itemInfo,
+  lineEndNode,
   linePrefix,
+  markerItem,
   type Prefix,
 } from "../markdown/structure.ts";
 
@@ -53,21 +55,17 @@ function itemAround(
   line: Line,
   prefix: Prefix,
 ): Item | null {
-  const marker = prefix.tokens.findLast((token) => token.type === "marker");
+  const marked = markerItem(prefix);
   const innermost = prefix.chain[prefix.chain.length - 1];
-  if (marker?.type === "marker")
-    return innermost?.name === "ListItem" ? marker.item : null;
+  if (marked) return innermost?.name === "ListItem" ? marked : null;
   if (innermost?.name !== "ListItem") return null;
   const item = itemInfo(innermost, state.doc);
   if (!item) return null;
   // Only the paragraph that starts on the marker's line continues into a new item. Enter in a
   // later paragraph of the item, or in a block nested in it, starts another line of that block.
-  // The block is found the way `containersOf` finds containers, so that `innermost` is among its
-  // ancestors as the same object.
-  let block: SyntaxNode | null = tree.resolve(
-    line.from + line.text.trimEnd().length,
-    -1,
-  );
+  // The block is found from `lineEndNode`, as `containersOf` finds containers, so that
+  // `innermost` is among its ancestors as the same object.
+  let block: SyntaxNode | null = lineEndNode(tree, line);
   while (block && block.parent !== innermost) block = block.parent;
   if (!block || state.doc.lineAt(block.from).from !== item.line) return null;
   return pos >= block.from && pos <= block.to ? item : null;
@@ -349,9 +347,8 @@ function itemAtMarker(
 ): Item | null {
   const line = state.doc.lineAt(pos);
   const prefix = linePrefix(state.doc, tree, line);
-  const marker = prefix.tokens.findLast((token) => token.type === "marker");
-  if (marker?.type !== "marker") return null;
-  const { item } = marker;
+  const item = markerItem(prefix);
+  if (!item) return null;
   if (pos === item.contentFrom || pos === item.markTo) return item;
   if (!item.task || pos < item.task.to) return null;
   return /^[ \t]?$/.test(state.doc.sliceString(item.task.to, pos))
@@ -423,8 +420,8 @@ export const outdentItem: StateCommand = ({ state, dispatch }) => {
     }
     const line = state.doc.lineAt(range.head);
     const prefix = linePrefix(state.doc, tree, line);
-    const marker = prefix.tokens.findLast((token) => token.type === "marker");
-    if (marker?.type === "marker") items.push(marker.item);
+    const item = markerItem(prefix);
+    if (item) items.push(item);
   }
   const edit = outdent(state, tree, distinct(items));
   if (edit)

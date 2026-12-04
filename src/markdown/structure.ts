@@ -76,6 +76,17 @@ export function itemInfo(node: SyntaxNode, doc: Text): Item | null {
   };
 }
 
+/** The item whose marker is the last on a line, when the line has a marker. */
+export function markerItem(prefix: Prefix): Item | null {
+  const marker = prefix.tokens.findLast((token) => token.type === "marker");
+  return marker?.type === "marker" ? marker.item : null;
+}
+
+/** The innermost node just before the end of a line's text, leaving out trailing whitespace. */
+export function lineEndNode(tree: Tree, line: Line): SyntaxNode {
+  return tree.resolve(line.from + line.text.trimEnd().length, -1);
+}
+
 const containers = new Set(["Blockquote", "FencedQuote", "ListItem"]);
 
 /**
@@ -83,9 +94,8 @@ const containers = new Set(["Blockquote", "FencedQuote", "ListItem"]);
  * block's code isn't entered, so that Markdown in a fenced block adds none.
  */
 export function containersOf(tree: Tree, line: Line): SyntaxNode[] {
-  const length = line.text.trimEnd().length;
-  let node: SyntaxNode | null = length
-    ? tree.resolve(line.from + length, -1)
+  let node: SyntaxNode | null = line.text.trimEnd().length
+    ? lineEndNode(tree, line)
     : tree.resolve(line.from, 0);
   const chain: SyntaxNode[] = [];
   for (; node; node = node.parent)

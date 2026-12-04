@@ -497,6 +497,35 @@ export function indexAfter(
 }
 
 /**
+ * A run of a block's lines between two of its edits, or before the first or after the last, with
+ * the lines of A taken out there and the edit that ends it, which is null for the last run.
+ */
+interface Stretch {
+  a: number;
+  toA: number;
+  b: number;
+  toB: number;
+  removal: Removal | undefined;
+  edit: LineEdit | null;
+}
+
+/** The stretches of a block, in order. */
+function* stretches(block: Block): Generator<Stretch> {
+  const { hunk } = block;
+  let a = hunk.fromA;
+  let b = hunk.fromB;
+  for (const edit of [...block.edits, null]) {
+    const toA = edit ? edit.a : hunk.toA;
+    const toB = edit ? edit.b : hunk.toB;
+    const removal = block.removals.find((run) => run.from === a && toA > a);
+    yield { a, toA, b, toB, removal, edit };
+    if (!edit) return;
+    a = edit.a + 1;
+    b = edit.b + 1;
+  }
+}
+
+/**
  * The index's lines after staging the selected part of a change, or null when the selection takes
  * none of it. `selected` says whether a line of the document is selected, and `covered` whether
  * the selection runs across the place where a run of removed lines is drawn.
@@ -518,14 +547,9 @@ export function indexAfterSelection(
   const { hunk } = block;
   const middle: string[] = [];
   let taken = false;
-  let a = hunk.fromA;
-  let b = hunk.fromB;
-  for (const edit of [...block.edits, null]) {
-    const toA = edit ? edit.a : hunk.toA;
-    const toB = edit ? edit.b : hunk.toB;
+  for (const { a, toA, b, toB, removal, edit } of stretches(block)) {
     const added: string[] = [];
     for (let n = b; n < toB; n++) if (selected(n)) added.push(doc[n] as string);
-    const removal = block.removals.find((run) => run.from === a && toA > a);
     const take =
       added.length > 0 || (removal !== undefined && covered(removal));
     taken ||= take;
@@ -535,8 +559,6 @@ export function indexAfterSelection(
     const edited = selected(edit.b);
     taken ||= edited;
     middle.push((edited ? doc[edit.b] : index[edit.a]) as string);
-    a = edit.a + 1;
-    b = edit.b + 1;
   }
   if (!taken) return null;
   return [...index.slice(0, hunk.fromA), ...middle, ...index.slice(hunk.toA)];
@@ -576,18 +598,13 @@ export function indexAfterUnstaging(
   const { hunk } = block;
   const middle: string[] = [];
   let taken = false;
-  let a = hunk.fromA;
-  let b = hunk.fromB;
-  for (const edit of [...block.edits, null]) {
-    const toA = edit ? edit.a : hunk.toA;
-    const toB = edit ? edit.b : hunk.toB;
+  for (const { a, toA, b, toB, removal, edit } of stretches(block)) {
     const kept: string[] = [];
     let unstaged = false;
     for (let n = b; n < toB; n++) {
       if (selected(n)) unstaged = true;
       else kept.push(index[n] as string);
     }
-    const removal = block.removals.find((run) => run.from === a && toA > a);
     const restore = unstaged || (removal !== undefined && covered(removal));
     taken ||= restore;
     if (restore) middle.push(...head.slice(a, toA));
@@ -596,8 +613,6 @@ export function indexAfterUnstaging(
     const edited = selected(edit.b);
     taken ||= edited;
     middle.push((edited ? head[edit.a] : index[edit.b]) as string);
-    a = edit.a + 1;
-    b = edit.b + 1;
   }
   if (!taken) return null;
   return [...index.slice(0, hunk.fromB), ...middle, ...index.slice(hunk.toB)];
