@@ -10,6 +10,7 @@ import {
 } from "@codemirror/view";
 import { frontMatterEnd } from "../markdown/parser.ts";
 import { widgetDOM } from "./dom.ts";
+import { clickFollows } from "./links.ts";
 import { syntaxLines } from "./hidden.ts";
 import { loadKatex } from "./math.ts";
 import { measureIn, remeasure } from "./measure.ts";
@@ -103,6 +104,7 @@ function build(view: EditorView): DecorationSet {
     tree: syntaxTree(view.state),
     frontMatterTo: frontMatterEnd(view.state.doc),
     measure: measureIn(view),
+    clickFollows: view.state.facet(clickFollows),
   };
   const ranges: Range<Decoration>[] = [];
   for (const { from, to } of view.visibleRanges) {
@@ -159,6 +161,8 @@ const preview = ViewPlugin.fromClass(
         update.viewportChanged ||
         syntaxTree(update.startState) !== syntaxTree(update.state) ||
         update.startState.field(revealed) !== update.state.field(revealed) ||
+        update.startState.facet(clickFollows) !==
+          update.state.facet(clickFollows) ||
         (update.geometryChanged && remeasure(update.view)) ||
         update.transactions.some((tr) =>
           tr.effects.some((effect) => effect.is(redraw)),

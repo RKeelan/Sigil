@@ -32,6 +32,7 @@ import { editingKeys } from "./keys/keymap.ts";
 import { markdownLanguage } from "./markdown/parser.ts";
 import { minimap } from "./minimap.ts";
 import { backgrounds } from "./render/backgrounds.ts";
+import { clickFollows, followLinks, openInBrowser } from "./render/links.ts";
 import {
   livePreview,
   type RevealScope,
@@ -77,6 +78,14 @@ export interface Host {
   addWord?(word: string): void;
   /** Called with the index's new text when the user stages or unstages a change. */
   setIndex?(text: string): void;
+  /**
+   * Opens a link the user followed (see `Settings.clickFollowsLinks`). `href` is the link's
+   * destination as the document writes it, or as its reference definition does, so a relative
+   * link is the host's to resolve against the document's location. An `#anchor` link goes to its
+   * heading in the editor and never reaches the host. Without this member, the page opens web
+   * and email links in a new tab, resolving a relative one against the page's address.
+   */
+  openLink?(href: string): void;
 }
 
 export interface Settings {
@@ -95,6 +104,13 @@ export interface Settings {
    * constructs it touches. See docs/design.md for what counts as a construct.
    */
   reveal: RevealScope;
+  /**
+   * Whether a plain click follows a link, as in Obsidian, and Ctrl+click (Cmd+click on a Mac)
+   * places the cursor in it. Otherwise Ctrl+click follows a link and a plain click places the
+   * cursor. A link is its text while its syntax is hidden, and its destination once the syntax
+   * is shown.
+   */
+  clickFollowsLinks: boolean;
   /** Whether changes are shown, once the host has supplied the index to compare with. */
   showChanges: boolean;
   /**
@@ -114,6 +130,7 @@ export const defaultSettings: Settings = {
   minimap: true,
   measure: 90,
   reveal: "line",
+  clickFollowsLinks: true,
   showChanges: true,
   changeView: "unstaged",
   snippets: [],
@@ -177,6 +194,7 @@ export class Sigil {
   private readonly theme = new Compartment();
   private readonly numbers = new Compartment();
   private readonly minimapRail = new Compartment();
+  private readonly linkClick = new Compartment();
   private readonly measure = new Compartment();
   private readonly scope = new Compartment();
   private readonly changes = new Compartment();
@@ -471,6 +489,8 @@ export class Sigil {
       EditorView.contentAttributes.of({ spellcheck: "false" }),
       this.scope.of(revealScope.of(this.current.reveal)),
       livePreview(),
+      followLinks((href) => this.openLink(href)),
+      this.linkClick.of(clickFollows.of(this.current.clickFollowsLinks)),
       frontMatterFold(),
       searchPanel(),
       editingKeys(),
@@ -506,6 +526,9 @@ export class Sigil {
       this.minimapRail.reconfigure(this.current.minimap ? minimap() : []),
       this.measure.reconfigure(measureTheme(this.current.measure)),
       this.scope.reconfigure(revealScope.of(this.current.reveal)),
+      this.linkClick.reconfigure(
+        clickFollows.of(this.current.clickFollowsLinks),
+      ),
       this.changes.reconfigure(this.changesExtension(view)),
       this.snippetList.reconfigure(this.snippetExtension(view)),
     ];
@@ -535,6 +558,15 @@ export class Sigil {
   private snippetExtension(view: ChangeView): Extension {
     if (view === "staged") return [];
     return snippets({ snippets: this.current.snippets, now: this.now });
+  }
+
+  private openLink(href: string) {
+    if (this.host.openLink) {
+      this.host.openLink(href);
+      return;
+    }
+    const window = this.view.dom.ownerDocument.defaultView;
+    if (window) openInBrowser(href, window);
   }
 
   /** Tells the host about an edit, unless the edit came from the host. */

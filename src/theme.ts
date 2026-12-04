@@ -204,6 +204,10 @@ const styles = EditorView.theme({
     textDecorationThickness: "1px",
     textUnderlineOffset: "0.16em",
   },
+  // Where a click follows a link, or Ctrl+click does while Ctrl is held. Where a plain click
+  // follows links, Ctrl+click edits them, so holding Ctrl shows the text cursor.
+  ".sg-link[data-click], .sg-follow .sg-link[data-href]": { cursor: "pointer" },
+  ".sg-follow .sg-link[data-click]": { cursor: "text" },
   ".sg-done": { color: "var(--sg-muted)" },
   ".sg-image": { maxWidth: "100%", verticalAlign: "bottom" },
 

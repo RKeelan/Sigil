@@ -2,11 +2,20 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { Text } from "@codemirror/state";
 import { loadGrammars } from "../markdown/parser.ts";
 import { loadLanguages, sourceOf } from "../testing.ts";
+import { followHint } from "./links.ts";
 import { buildPieces, type Piece, type Reveal } from "./pieces.ts";
 
 beforeAll(() => loadLanguages("js", "ts", "python", "sh", "diff"));
 
 const everything: Reveal = () => true;
+
+/** A link's attributes, as `describePiece` writes them. */
+function linkAttrs(href: string): string {
+  return JSON.stringify({
+    "data-href": href,
+    title: `${href}\n${followHint}`,
+  });
+}
 
 /** The pieces for a text, each written as a short string. */
 function pieces(source: string, reveal?: Reveal): string[] {
@@ -102,27 +111,65 @@ describe("inline syntax", () => {
 
   test("a link keeps its text and hides its address", () => {
     expect(pieces('[text](http://a.b "t")')).toEqual([
-      'mark 1-5 sg-link {"title":"http://a.b"}',
       "hide 0-1",
+      `mark 1-5 sg-link ${linkAttrs("http://a.b")}`,
       "hide 5-22",
-    ]);
-    expect(pieces("[text][ref]")).toEqual([
-      "mark 1-5 sg-link",
-      "hide 0-1",
-      "hide 5-11",
     ]);
   });
 
-  test("a bracketed phrase with no address is left alone", () => {
+  test("once a link's syntax is shown, its destination is the link and its text is not", () => {
+    expect(pieces('[text](http://a.b "t")', everything)).toEqual([
+      "mark 0-1 sg-syntax",
+      "mark 5-7 sg-syntax",
+      `mark 7-17 sg-link ${linkAttrs("http://a.b")}`,
+      "mark 17-22 sg-syntax",
+    ]);
+    expect(pieces("[text][ref]\n\n[ref]: http://a.b", everything)).toEqual([
+      "mark 0-1 sg-syntax",
+      "mark 5-11 sg-syntax",
+      "mark 13-20 sg-syntax",
+      `mark 20-30 sg-link ${linkAttrs("http://a.b")}`,
+    ]);
+  });
+
+  test("a reference link goes where its definition says", () => {
+    const definition = "\n\n[Ref]: <http://a.b>";
+    expect(pieces(`[text][ref]${definition}`).slice(0, 3)).toEqual([
+      "hide 0-1",
+      `mark 1-5 sg-link ${linkAttrs("http://a.b")}`,
+      "hide 5-11",
+    ]);
+    expect(pieces(`[REF][]${definition}`)[1]).toBe(
+      `mark 1-4 sg-link ${linkAttrs("http://a.b")}`,
+    );
+    expect(pieces(`see [ref] here${definition}`)[1]).toBe(
+      `mark 5-8 sg-link ${linkAttrs("http://a.b")}`,
+    );
+  });
+
+  test("a bracketed phrase that names no reference is left alone", () => {
     expect(pieces("see [sic] here")).toEqual([]);
+    expect(pieces("[text][ref]")).toEqual([]);
+    expect(pieces("[ref]()\n\n[ref]: http://a.b")[0]).toBe(
+      "mark 9-16 sg-syntax",
+    );
   });
 
   test("addresses are linked, with their brackets hidden", () => {
     expect(pieces("<http://a.b> http://c.d")).toEqual([
       "hide 0-1",
       "hide 11-12",
-      "mark 1-11 sg-link",
-      "mark 13-23 sg-link",
+      `mark 1-11 sg-link ${linkAttrs("http://a.b")}`,
+      `mark 13-23 sg-link ${linkAttrs("http://c.d")}`,
+    ]);
+  });
+
+  test("an email address links to mail, and a www address to the web", () => {
+    expect(pieces("<a@b.cd> www.e.fg")).toEqual([
+      "hide 0-1",
+      "hide 7-8",
+      `mark 1-7 sg-link ${linkAttrs("mailto:a@b.cd")}`,
+      `mark 9-17 sg-link ${linkAttrs("http://www.e.fg")}`,
     ]);
   });
 
@@ -237,12 +284,13 @@ describe("blocks", () => {
     ]);
   });
 
-  test("an HTML block and a link definition are shown as written", () => {
+  test("an HTML block and a link definition are shown as written, and the definition's address is a link", () => {
     expect(pieces("<div>\nx\n</div>\n\n[a]: http://b.c")).toEqual([
       "line 0 sg-html-line",
       "line 6 sg-html-line",
       "line 8 sg-html-line",
-      "mark 16-31 sg-syntax",
+      "mark 16-21 sg-syntax",
+      `mark 21-31 sg-link ${linkAttrs("http://b.c")}`,
       "mark 0-5 sg-mono",
       "mark 6-7 sg-mono",
       "mark 8-14 sg-mono",

@@ -17,6 +17,7 @@ The component knows nothing about its host. Its first host is a VS Code extensio
 * Show unstaged changes in the rendered view, and stage them there, a change at a time. Show staged changes in a view of their own, and unstage them there.
 * Draw a fenced block of Mermaid code as its diagram (see Diagrams).
 * Typeset math written as GitHub writes it (see Math).
+* Follow a link on a click, through the host (see Links).
 
 ## Line numbers
 
@@ -74,6 +75,22 @@ In construct scope, each piece of syntax belongs to one construct, and is shown 
 
 Plain text has no syntax, so a cursor in a plain word reveals nothing.
 
+## Links
+
+A link is a way to somewhere else, and also text to be edited. What is a link on the page depends on whether the link's syntax is shown, and which click follows it depends on a setting.
+
+* While a link's syntax is hidden, its text stands for the link and is the link. Once the syntax is shown, the text is text like any other, and the destination, such as the `https://example.com` in `[text](https://example.com)`, is the link. A reference link's syntax names its definition rather than a destination, so while it is shown nothing in it is a link. An autolink, an address in the text, and the address in a link reference definition are always links.
+* By default, a plain click on a link follows it, as in Obsidian, and Ctrl+click, or Cmd+click on a Mac, places a single cursor where it was clicked, which reveals the link's syntax so the user can edit it. Ctrl+click anywhere else in a link's source, such as on the text of a link whose syntax is shown, places a single cursor too.
+* A setting swaps the two, as in VS Code, Typora and Word: a plain click places the cursor, and Ctrl+click follows a link. This suits a document that is mostly edited rather than read.
+* Either way, the same click follows every link, whether its syntax is shown or not, so the user never has to move the cursor away from a link to follow it.
+* A link is coloured and underlined. The pointer over it is a hand where the click it would make follows it, and the text cursor where it would place the cursor, so holding Ctrl changes it. Its tooltip gives where it goes, and how to follow it: "Click to follow link, Ctrl+click to edit" by default, and "Ctrl+click to follow link" with the setting that has Ctrl+click follow links, with Cmd for Ctrl on a Mac.
+* CodeMirror adds a cursor on Ctrl+click (Cmd+click on a Mac). On a link, Ctrl+click follows it or places a single cursor, as above, so it never adds a cursor there, and by default it doesn't anywhere else in a link's source either; Ctrl+D, which selects the next occurrence, still can. Elsewhere, Ctrl+click adds a cursor as usual.
+* A reference link, full (`[text][label]`), collapsed (`[label][]`) or shortcut (`[label]`), is a link only if the document defines its label, as CommonMark has it, and goes where the definition says. Labels match whatever their case and spacing, and the first definition of a label counts. A bracketed phrase that names no definition, such as `[sic]`, is left as text.
+* An autolink or address that is an email address goes to `mailto:` it, and an address that starts `www.` goes to `http://` it, as GitHub links them.
+* A link to `#anchor` goes to the heading in the document whose anchor that is, puts the cursor at its start and scrolls it to the top of the view. Anchors are made as GitHub makes them: the heading's text as it reads, without its syntax, in lower case, with punctuation left out and spaces made hyphens, and a heading whose anchor an earlier one has gets `-1`, `-2` and so on. An anchor that names no heading does nothing.
+* Any other link is given to the host, with its destination as written, without angle brackets or backslash escapes. A relative link is relative to the document, whose location only the host knows, so the host resolves it and decides how to open it. A host that doesn't open links leaves them to the page, which opens web and email links in a new tab, resolving a relative one against the page's address. The page opens nothing else, so a document can't run a `javascript:` link.
+* A link in a rendered table cell is followed the same way.
+
 ## Diagrams
 
 A fenced block whose info string names `mermaid` is drawn as the diagram its code describes, by Mermaid, the library GitHub and VS Code's Markdown preview use.
@@ -110,6 +127,7 @@ The host supplies everything outside the editor:
 * Spell-checking: the host is given text and returns misspelled ranges, and is told when the user adds a word.
 * Theme: the host says whether it is light or dark, which System follows. A host that says nothing leaves System to the page's `prefers-color-scheme`.
 * Changes: the host supplies the index text and `HEAD`'s text, and is given the new index text when the user stages or unstages a change.
+* Links: the host is given each link the user follows, other than an `#anchor`, and opens it (see Links).
 
 ## Document sync
 
@@ -144,6 +162,7 @@ The repository holds a demo page: a plain web page that hosts the component in a
 
 * It loads sample documents chosen to exercise the hard cases: tables, nested lists, fences, diagrams, math, front matter, long lines and a long manuscript.
 * Its spell-checker is a stub with a fixed word list.
+* Its host takes a document to be a sample's file, beside the others, so a relative link to another sample opens that sample. It opens web and email links in a new tab. Its Open links on click switch chooses whether a plain click or Ctrl+click follows a link.
 * Its Line length control offers measures from 45 to 90 characters, and the full width of the view.
 * It holds the index and `HEAD` in memory, switches between the Unstaged and Staged views, and has an Unstage all button that puts `HEAD`'s text back in the index, standing in for a host's own way of unstaging a whole file. One sample is a file that isn't in the index.
 * Its host never says whether it is light or dark, so the System theme follows the browser's `prefers-color-scheme`. The page's own colours are the editor's, and follow the same setting.
@@ -165,6 +184,7 @@ The VS Code extension is a thin wrapper: a `CustomTextEditorProvider` that shows
 * Staging requires the document to be saved, as the extension's own hunk staging does. Stage in a document with unsaved edits is refused, and the extension sends the index back so that the change is shown again. Unstaging works on the index and `HEAD` alone, so it needs no save.
 * Spell-checking runs `cspell-lib`, the engine Code Spell Checker is built on, in the extension host. It reads `cspell.json` files itself, and the extension passes in VS Code's `cSpell.*` settings (`cSpell.language`, `cSpell.import`, `cSpell.customDictionaries` with `${workspaceFolder}` resolved, `cSpell.userWords`) as overrides. "Add to dictionary" writes where Code Spell Checker would, so a word added in either editor is known to both.
 * The webview's content security policy allows scripts, styles and fonts from the extension's own files (`webview.cspSource`), so that a language's grammar, Mermaid or KaTeX can be loaded when a document first needs it, and KaTeX's fonts when math first uses them.
+* A webview can't navigate or open windows of its own, so the extension opens the links the user follows. It resolves a relative link against the document's URI and opens it in VS Code, as following a link in VS Code's text editor does, and opens a web or email link with `vscode.env.openExternal`.
 * The extension reports VS Code's theme as light or dark, from the `vscode-light` and `vscode-dark` classes on the webview's body, so System follows VS Code, which can itself follow the operating system.
 
 ## Open questions

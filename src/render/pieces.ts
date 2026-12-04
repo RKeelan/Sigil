@@ -3,6 +3,13 @@ import type { SyntaxNode, SyntaxNodeRef, Tree } from "@lezer/common";
 import { highlightTree } from "@lezer/highlight";
 import { type Item, linePrefix } from "../markdown/structure.ts";
 import { codeHighlighter } from "./highlight.ts";
+import {
+  autolinkHref,
+  clickHint,
+  destination,
+  followHint,
+  linkHref,
+} from "./links.ts";
 
 /** The width of one level of list indentation, in ems. */
 export const INDENT = 1.6;
@@ -72,6 +79,8 @@ export interface Source {
   frontMatterTo: number;
   /** Measures text, so that a table's columns can be made to fit their cells. */
   measure: Measure;
+  /** Whether a plain click follows a link, rather than Ctrl+click. */
+  clickFollows?: boolean;
 }
 
 /** A stretch of the document. */
@@ -186,9 +195,21 @@ function blocks(
             mono.add(line.from);
           });
           return false;
-        case "LinkReference":
-          out.push(mark(node, "sg-syntax"));
+        case "LinkReference": {
+          // A definition is shown as typed, and its address is a link.
+          const url = node.node.getChild("URL");
+          if (!url) {
+            out.push(mark(node, "sg-syntax"));
+            return false;
+          }
+          out.push(mark({ from: node.from, to: url.from }, "sg-syntax"));
+          out.push(
+            linkMark(url, destination(doc.sliceString(url.from, url.to)), src),
+          );
+          if (url.to < node.to)
+            out.push(mark({ from: url.to, to: node.to }, "sg-syntax"));
           return false;
+        }
         case "QuoteFence":
           syntax(node, reveal(node.from, node.to), out);
           return false;
@@ -373,8 +394,15 @@ function inline(
     }
     case "URL": {
       const parent = node.node.parent?.name;
+      // An address in the text, or an autolink's, is a link whether or not its syntax is shown.
       if (parent !== "Link" && parent !== "Image" && parent !== "LinkReference")
-        out.push(mark(node, "sg-link"));
+        out.push(
+          linkMark(
+            node,
+            autolinkHref(src.doc.sliceString(node.from, node.to)),
+            src,
+          ),
+        );
       return false;
     }
     case "Escape":
@@ -395,26 +423,57 @@ function inline(
   }
 }
 
+/**
+ * A stretch of text that is a link: where it goes, and a tooltip that says so and says how to
+ * follow it.
+ */
+function linkMark(
+  range: { from: number; to: number },
+  href: string,
+  src: Source,
+): Piece {
+  const attrs: Record<string, string> = src.clickFollows
+    ? { "data-href": href, "data-click": "", title: `${href}\n${clickHint}` }
+    : { "data-href": href, title: `${href}\n${followHint}` };
+  return {
+    kind: "mark",
+    from: range.from,
+    to: range.to,
+    cls: "sg-link",
+    attrs,
+  };
+}
+
+/**
+ * A link. While its syntax is hidden, its text stands for it and is the link; once the syntax is
+ * shown, the text is text like any other, and the destination, if the link has one, is the link.
+ */
 function link(node: SyntaxNode, src: Source, shown: boolean, out: Piece[]) {
   const marks = node.getChildren("LinkMark");
-  const url = node.getChild("URL");
   const open = marks[0];
   const close = marks[1];
-  // A bracketed phrase with neither a destination nor a label is left as text: it is a link only
-  // if the document defines a reference by that name, which most bracketed phrases don't have.
-  if (!open || !close || !(url || node.getChild("LinkLabel"))) return;
-  if (open.to < close.from) {
-    const piece: Piece = {
-      kind: "mark",
-      from: open.to,
-      to: close.from,
-      cls: "sg-link",
-    };
-    if (url) piece.attrs = { title: src.doc.sliceString(url.from, url.to) };
-    out.push(piece);
-  }
+  if (!open || !close) return;
+  // A link whose label names no reference is left as text, as most bracketed phrases are: `[sic]`
+  // is a link only if the document defines `sic`.
+  const href = linkHref(node, src.tree, (from, to) =>
+    src.doc.sliceString(from, to),
+  );
+  if (href === null) return;
   syntax(open, shown, out);
-  syntax({ from: close.from, to: node.to }, shown, out);
+  if (!shown) {
+    if (open.to < close.from)
+      out.push(linkMark({ from: open.to, to: close.from }, href, src));
+    syntax({ from: close.from, to: node.to }, false, out);
+    return;
+  }
+  const url = node.getChild("URL");
+  if (!url) {
+    syntax({ from: close.from, to: node.to }, true, out);
+    return;
+  }
+  syntax({ from: close.from, to: url.from }, true, out);
+  out.push(linkMark(url, href, src));
+  syntax({ from: url.to, to: node.to }, true, out);
 }
 
 /**

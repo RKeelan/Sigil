@@ -39,6 +39,7 @@ const revealGroup = control<HTMLFieldSetElement>("reveal");
 const viewGroup = control<HTMLFieldSetElement>("view");
 const numbers = control<HTMLInputElement>("numbers");
 const minimapToggle = control<HTMLInputElement>("minimap");
+const clickLinks = control<HTMLInputElement>("click-links");
 const changes = control<HTMLInputElement>("changes");
 const unstage = control<HTMLButtonElement>("unstage");
 const nonce = document.querySelector<HTMLScriptElement>("script[nonce]")?.nonce;
@@ -96,6 +97,25 @@ const host: Host = {
   setIndex(text) {
     index = text;
     unstage.disabled = index === head;
+  },
+  // A relative link is resolved against the document's location, as a host such as VS Code
+  // resolves it against the file's. The samples sit side by side, so a link to one opens it.
+  openLink(href) {
+    let url: URL;
+    try {
+      url = new URL(
+        href,
+        `${location.origin}/samples/${sampleSelect.value}.md`,
+      );
+    } catch {
+      return;
+    }
+    const sample = /^\/samples\/([^/]+)\.md$/.exec(url.pathname)?.[1];
+    if (url.origin === location.origin && sample) {
+      if (samples.some((s) => s.name === sample)) location.hash = sample;
+    } else if (/^(https?|mailto):$/.test(url.protocol)) {
+      window.open(url.href, "_blank", "noopener,noreferrer");
+    }
   },
 };
 
@@ -156,6 +176,7 @@ function settings(): Settings {
     theme: theme(),
     lineNumbers: numbers.checked,
     minimap: minimapToggle.checked,
+    clickFollowsLinks: clickLinks.checked,
     measure: measureSelect.value ? Number(measureSelect.value) : null,
     reveal: reveal(),
     showChanges: changes.checked,
@@ -204,6 +225,7 @@ revealGroup.addEventListener("change", () => editor.setSettings(settings()));
 viewGroup.addEventListener("change", () => editor.setSettings(settings()));
 numbers.addEventListener("change", () => editor.setSettings(settings()));
 minimapToggle.addEventListener("change", () => editor.setSettings(settings()));
+clickLinks.addEventListener("change", () => editor.setSettings(settings()));
 changes.addEventListener("change", () => editor.setSettings(settings()));
 unstage.addEventListener("click", unstageAll);
 window.addEventListener("hashchange", () => load(location.hash.slice(1)));

@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { loadLanguages, sourceOf } from "../testing.ts";
 import { renderLines, widgetDOM } from "./dom.ts";
+import { followHint } from "./links.ts";
 
 beforeAll(() => loadLanguages("js"));
 
@@ -25,9 +26,9 @@ describe("renderLines", () => {
     ]);
   });
 
-  test("renders a link with its address as a title", () => {
+  test("renders a link with where it goes, which its title shows", () => {
     expect(html("[text](http://a.b)")).toEqual([
-      '<div class="sg-line"><span class="sg-link" title="http://a.b">text</span></div>',
+      `<div class="sg-line"><span class="sg-link" data-href="http://a.b" title="http://a.b\n${followHint}">text</span></div>`,
     ]);
   });
 

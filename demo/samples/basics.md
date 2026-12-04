@@ -4,7 +4,7 @@ Sigil is a *live-preview* Markdown editor: one pane, formatting rendered **in pl
 
 ## Inline formatting
 
-Text can be *emphasised*, **strong**, ***both***, ~~struck through~~, or set as `code`. A link looks like [CodeMirror](https://codemirror.net/ "The editor Sigil is built on"), a bare address like https://example.com is linked too, and so is <https://example.org>. A bracketed phrase [sic] that isn't a link is left alone.
+Text can be *emphasised*, **strong**, ***both***, ~~struck through~~, or set as `code`. A link looks like [CodeMirror](https://codemirror.net/ "The editor Sigil is built on"), a bare address like https://example.com is linked too, and so is <https://example.org>. A bracketed phrase [sic] that isn't a link is left alone, while [CodeMirror] is a link because the document defines it. Click a link to follow it, and Ctrl+click it (Cmd+click on a Mac) to edit it: one to another file, such as [the lists sample](lists.md), opens it in the demo, and one to a heading, such as [Code](#code), goes to it.
 
 A note is highlighted: $Editor check this$. A price such as $20 is not. $Editor A note without a closing dollar sign runs to the end of its paragraph.
 

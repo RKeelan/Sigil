@@ -36,12 +36,16 @@ const editor = new Sigil({
     addWord(word) {},
     // The index's new text, when a change is staged or unstaged.
     setIndex(text) {},
+    // A link the user followed, as the document writes it, for the host to resolve against the
+    // document's location and open. Without it, the page opens it.
+    openLink(href) {},
   },
   settings: {
     theme: "system",
     lineNumbers: true,
     measure: 90, // characters a line, or null to fill the view
     reveal: "line", // or "construct"
+    clickFollowsLinks: true, // or false to follow links on Ctrl+click and edit them on a click
     showChanges: true,
     changeView: "unstaged", // or "staged"
   },
