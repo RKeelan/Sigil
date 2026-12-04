@@ -23,7 +23,7 @@ export const keepFrontMatterOpen =
   Facet.define<(state: EditorState) => boolean>();
 
 /** Whether the front matter is set to be folded away. */
-export const frontMatterFolded = StateField.define<boolean>({
+const frontMatterFolded = StateField.define<boolean>({
   create: () => true,
   update(folded, tr) {
     for (const effect of tr.effects)

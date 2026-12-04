@@ -2,17 +2,21 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { Text } from "@codemirror/state";
 import { frontMatterEnd, parseText } from "../markdown/parser.ts";
 import { loadLanguages } from "../testing.ts";
-import { renderInline, renderLines, type Tint, widgetDOM } from "./dom.ts";
+import { estimate } from "./measure.ts";
+import { renderLines, widgetDOM } from "./dom.ts";
 
 beforeAll(() => loadLanguages("js"));
 
 /** The lines of a text rendered with no syntax shown, as HTML. */
-function html(source: string, tints: Tint[] = []): string[] {
+function html(source: string): string[] {
   const doc = Text.of(source.split("\n"));
-  const src = { doc, tree: parseText(doc), frontMatterTo: frontMatterEnd(doc) };
-  return renderLines(src, 1, doc.lines, tints, document).map(
-    (line) => line.outerHTML,
-  );
+  const src = {
+    doc,
+    tree: parseText(doc),
+    frontMatterTo: frontMatterEnd(doc),
+    measure: estimate,
+  };
+  return renderLines(src, 1, doc.lines, document).map((line) => line.outerHTML);
 }
 
 describe("renderLines", () => {
@@ -24,7 +28,7 @@ describe("renderLines", () => {
 
   test("renders a heading with its size on its text", () => {
     expect(html("## Title")).toEqual([
-      '<div class="sg-line sg-heading sg-heading-2"><span class="sg-h sg-h2">Title</span></div>',
+      '<div class="sg-line"><span class="sg-h sg-h2">Title</span></div>',
     ]);
   });
 
@@ -110,34 +114,14 @@ describe("renderLines", () => {
 
   test("renders only the lines asked for", () => {
     const doc = Text.of(["*a*", "*b*", "*c*"]);
-    const src = { doc, tree: parseText(doc), frontMatterTo: 0 };
-    const lines = renderLines(src, 2, 2, [], document);
+    const src = {
+      doc,
+      tree: parseText(doc),
+      frontMatterTo: 0,
+      measure: estimate,
+    };
+    const lines = renderLines(src, 2, 2, document);
     expect(lines.map((line) => line.textContent)).toEqual(["b"]);
-  });
-});
-
-describe("renderInline", () => {
-  const render = (text: string, tints: Tint[]) => {
-    const holder = document.createElement("div");
-    holder.append(renderInline(text, 10, [], tints, document));
-    return holder.innerHTML;
-  };
-
-  test("lays tints over the text, in the positions the text is at", () => {
-    expect(render("one two", [{ from: 14, to: 17, cls: "x" }])).toBe(
-      'one <span class="x">two</span>',
-    );
-  });
-
-  test("lets tints overlap", () => {
-    expect(
-      render("abcdef", [
-        { from: 10, to: 14, cls: "x" },
-        { from: 12, to: 16, cls: "y" },
-      ]),
-    ).toBe(
-      '<span class="x">ab</span><span class="x y">cd</span><span class="y">ef</span>',
-    );
   });
 });
 

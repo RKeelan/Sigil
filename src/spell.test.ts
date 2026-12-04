@@ -4,11 +4,10 @@ import {
   addSpan,
   isProse,
   type Misspelling,
-  misspellingsIn,
   spellCheck,
   subtract,
 } from "./spell.ts";
-import { stateOf } from "./testing.ts";
+import { misspellingsIn, stateOf } from "./testing.ts";
 
 describe("spans", () => {
   test("subtract leaves the parts that nothing covers", () => {

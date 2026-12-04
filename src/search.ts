@@ -18,7 +18,7 @@ import {
 import { type Command, keymap, ViewPlugin } from "@codemirror/view";
 
 /** Opens the search panel with the cursor in its replace field. */
-export const openReplacePanel: Command = (view) => {
+const openReplacePanel: Command = (view) => {
   openSearchPanel(view);
   const field = view.dom.querySelector<HTMLInputElement>(
     ".cm-search input[name=replace]",

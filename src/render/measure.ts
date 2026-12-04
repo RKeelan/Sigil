@@ -2,6 +2,10 @@ import type { EditorView } from "@codemirror/view";
 import { mono } from "../theme.ts";
 import type { Measure, TextStyle } from "./pieces.ts";
 
+/** A rough width for text, in ems, for when there is no page to measure it on. */
+export const estimate: Measure = (text, style) =>
+  text.length * (style.code ? 0.55 : 0.5) * (style.bold ? 1.08 : 1);
+
 /**
  * Measures text in an editor's fonts, on a canvas. A table's columns are sized from these
  * measurements, because its rows are separate lines of the editor and can't size one another.
@@ -37,7 +41,7 @@ class Ruler {
 
   readonly measure: Measure = (text: string, style: TextStyle) => {
     const { context } = this;
-    if (!context) return text.length * 0.5;
+    if (!context) return estimate(text, style);
     const key = `${style.bold ? "b" : ""}${style.italic ? "i" : ""}${style.code ? "c" : ""}:${text}`;
     let width = this.widths.get(key);
     if (width === undefined) {

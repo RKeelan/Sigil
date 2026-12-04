@@ -9,13 +9,6 @@ import {
 type Mark = Extract<Piece, { kind: "mark" }>;
 type Widget = Extract<Piece, { kind: "widget" }>;
 
-/** A class to lay over a range of rendered text, on top of whatever the text's own marks are. */
-export interface Tint {
-  from: number;
-  to: number;
-  cls: string;
-}
-
 function element(doc: Document, tag: string, cls: string): HTMLElement {
   const dom = doc.createElement(tag);
   dom.className = cls;
@@ -82,7 +75,7 @@ function rowDOM(
     const content: Cell | undefined = spec.cells[column];
     if (content) {
       cell.dataset.offset = String(content.offset);
-      cell.append(renderInline(content.text, 0, content.pieces, [], doc));
+      cell.append(renderInline(content.text, 0, content.pieces, doc));
     }
     dom.append(cell);
   });
@@ -91,13 +84,12 @@ function rowDOM(
 
 /**
  * Renders a stretch of source text as DOM. `base` is the position `text` starts at, in the
- * coordinates the pieces and tints are in.
+ * coordinates the pieces are in.
  */
-export function renderInline(
+function renderInline(
   text: string,
   base: number,
   pieces: readonly Piece[],
-  tints: readonly Tint[],
   doc: Document,
 ): DocumentFragment {
   const end = base + text.length;
@@ -128,7 +120,7 @@ export function renderInline(
     }
   };
 
-  // Appends the text between two positions, less whatever is hidden, with its tints.
+  // Appends the text between two positions, less whatever is hidden.
   const plain = (parent: Node, from: number, to: number) => {
     let pos = from;
     while (pos < to) {
@@ -144,24 +136,10 @@ export function renderInline(
         pos = Math.min(hidden.to, to);
         continue;
       }
-      let stop = Math.min(to, hidden?.from ?? to, next?.from ?? to);
-      let cls = "";
-      for (const tint of tints) {
-        if (tint.from <= pos && tint.to > pos) {
-          cls += cls ? ` ${tint.cls}` : tint.cls;
-          stop = Math.min(stop, tint.to);
-        } else if (tint.from > pos) {
-          stop = Math.min(stop, tint.from);
-        }
-      }
-      const node = doc.createTextNode(text.slice(pos - base, stop - base));
-      if (cls) {
-        const span = element(doc, "span", cls);
-        span.appendChild(node);
-        parent.appendChild(span);
-      } else {
-        parent.appendChild(node);
-      }
+      const stop = Math.min(to, hidden?.from ?? to, next?.from ?? to);
+      parent.appendChild(
+        doc.createTextNode(text.slice(pos - base, stop - base)),
+      );
       pos = stop;
     }
   };
@@ -205,7 +183,6 @@ export function renderLines(
   src: Source,
   fromLine: number,
   toLine: number,
-  tints: readonly Tint[],
   doc: Document,
 ): HTMLElement[] {
   const first = src.doc.line(fromLine);
@@ -224,7 +201,7 @@ export function renderLines(
       (piece) =>
         piece.kind !== "line" && piece.from >= line.from && piece.to <= line.to,
     );
-    dom.append(renderInline(line.text, line.from, inside, tints, doc));
+    dom.append(renderInline(line.text, line.from, inside, doc));
     // A line with nothing in it that has a size, such as a blank line or a fence whose marks
     // are hidden, is given a break so that it still takes up a row.
     if (

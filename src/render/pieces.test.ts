@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { Text } from "@codemirror/state";
 import { frontMatterEnd, loadGrammars, parseText } from "../markdown/parser.ts";
 import { loadLanguages } from "../testing.ts";
+import { estimate } from "./measure.ts";
 import { buildPieces, type Piece, type Reveal } from "./pieces.ts";
 
 beforeAll(() => loadLanguages("js", "ts", "python", "sh", "diff"));
@@ -12,7 +13,12 @@ const everything: Reveal = () => true;
 function pieces(source: string, reveal?: Reveal): string[] {
   const doc = Text.of(source.split("\n"));
   const built = buildPieces(
-    { doc, tree: parseText(doc), frontMatterTo: frontMatterEnd(doc) },
+    {
+      doc,
+      tree: parseText(doc),
+      frontMatterTo: frontMatterEnd(doc),
+      measure: estimate,
+    },
     0,
     doc.length,
     reveal,
@@ -101,7 +107,6 @@ describe("inline syntax", () => {
     ]);
     const heading: Reveal = (_from, _to, construct) => construct?.from === 0;
     expect(pieces("## Title", heading)).toEqual([
-      "line 0 sg-heading sg-heading-2",
       "mark 0-8 sg-h sg-h2",
       "mark 0-2 sg-syntax",
     ]);
@@ -162,7 +167,6 @@ describe("inline syntax", () => {
 describe("headings", () => {
   test("carry their size on their text and hide their marks", () => {
     expect(pieces("## Title ##")).toEqual([
-      "line 0 sg-heading sg-heading-2",
       "mark 0-11 sg-h sg-h2",
       "hide 0-3",
       "hide 8-11",
@@ -171,7 +175,6 @@ describe("headings", () => {
 
   test("keep their size when their marks are shown", () => {
     expect(pieces("# T", everything)).toEqual([
-      "line 0 sg-heading sg-heading-1",
       "mark 0-3 sg-h sg-h1",
       "mark 0-1 sg-syntax",
     ]);
@@ -179,9 +182,7 @@ describe("headings", () => {
 
   test("underlined ones keep the underline as a row", () => {
     expect(pieces("Title\n=====")).toEqual([
-      "line 0 sg-heading sg-heading-1",
       "mark 0-5 sg-h sg-h1",
-      "line 6 sg-setext",
       "mark 6-11 sg-syntax",
     ]);
   });
@@ -235,7 +236,6 @@ describe("blocks", () => {
 
   test("front matter is set apart, and not read as Markdown", () => {
     expect(pieces("---\n# not a heading\n---\n\n# heading")).toEqual([
-      "line 25 sg-heading sg-heading-1",
       "mark 25-34 sg-h sg-h1",
       "hide 25-27",
       "line 0 sg-front-matter",
@@ -253,7 +253,7 @@ describe("code in a fenced block", () => {
   function tokens(source: string, from = 0, to = source.length): string[] {
     const doc = Text.of(source.split("\n"));
     return buildPieces(
-      { doc, tree: parseText(doc), frontMatterTo: 0 },
+      { doc, tree: parseText(doc), frontMatterTo: 0, measure: estimate },
       from,
       to,
     )
@@ -355,7 +355,7 @@ describe("tables", () => {
   test("give every row the same columns", () => {
     const doc = Text.of(table.split("\n"));
     const rows = buildPieces(
-      { doc, tree: parseText(doc), frontMatterTo: 0 },
+      { doc, tree: parseText(doc), frontMatterTo: 0, measure: estimate },
       0,
       doc.length,
     ).flatMap((piece) =>
@@ -502,7 +502,7 @@ describe("lists and quotes", () => {
 test("only the lines asked for are worked out", () => {
   const doc = Text.of(["*a*", "*b*", "*c*"]);
   const built = buildPieces(
-    { doc, tree: parseText(doc), frontMatterTo: 0 },
+    { doc, tree: parseText(doc), frontMatterTo: 0, measure: estimate },
     5,
     5,
   );

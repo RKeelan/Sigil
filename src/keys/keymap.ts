@@ -15,7 +15,7 @@ import { continueMarkup, nestItem, outdentItem } from "./lists.ts";
  * Whether an edit belongs to the undo step before it. Typing joins the step until it starts a
  * new word, so a step is a word and the whitespace after it, however long the typing took.
  */
-export function joinsUndoStep(tr: Transaction, adjacent: boolean): boolean {
+function joinsUndoStep(tr: Transaction, adjacent: boolean): boolean {
   if (!adjacent) return false;
   if (!tr.isUserEvent("input.type")) return true;
   let startsWord = false;

@@ -13,7 +13,7 @@ export interface Hunk {
 }
 
 /** A change within a line: characters `fromA` to `toA` of the old line became `fromB` to `toB`. */
-export interface Span {
+interface Span {
   fromA: number;
   toA: number;
   fromB: number;

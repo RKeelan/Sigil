@@ -9,7 +9,7 @@ export const INDENT = 1.6;
 /** The width a quote's bar takes up, in ems. */
 export const QUOTE = 1.2;
 
-export type Align = "left" | "center" | "right";
+type Align = "left" | "center" | "right";
 
 /** A table cell: its source text, where it starts in its row, and how its text is rendered. */
 export interface Cell {
@@ -69,7 +69,7 @@ export interface Source {
   /** The end of the front matter, or zero. */
   frontMatterTo: number;
   /** Measures text, so that a table's columns can be made to fit their cells. */
-  measure?: Measure;
+  measure: Measure;
 }
 
 /** A stretch of the document. */
@@ -103,6 +103,22 @@ export function buildPieces(
   return out;
 }
 
+/** Calls `f` for each line of `node` that the range from `from` to `to` touches. */
+function eachLine(
+  doc: Text,
+  node: SyntaxNodeRef,
+  from: number,
+  to: number,
+  f: (line: Line) => void,
+) {
+  const end = Math.min(node.to, to);
+  for (let pos = Math.max(node.from, from); pos <= end;) {
+    const line = doc.lineAt(pos);
+    f(line);
+    pos = line.to + 1;
+  }
+}
+
 function blocks(
   src: Source,
   from: number,
@@ -112,15 +128,6 @@ function blocks(
   out: Piece[],
 ) {
   const { doc } = src;
-  const eachLine = (node: SyntaxNodeRef, f: (line: Line) => void) => {
-    const start = Math.max(node.from, from);
-    const end = Math.min(node.to, to);
-    for (let pos = start; pos <= end;) {
-      const line = doc.lineAt(pos);
-      f(line);
-      pos = line.to + 1;
-    }
-  };
   src.tree.iterate({
     from,
     to,
@@ -134,16 +141,8 @@ function blocks(
         const markLine = mark ? doc.lineAt(mark.from).from : -1;
         // The size goes on the heading's text and not on its line, so that the line's padding and
         // the boxes before its content are measured in the size of ordinary text.
-        eachLine(node, (line) => {
-          if (line.from === markLine) {
-            out.push({ kind: "line", at: line.from, cls: "sg-setext" });
-            return;
-          }
-          out.push({
-            kind: "line",
-            at: line.from,
-            cls: `sg-heading sg-heading-${heading[2] as string}`,
-          });
+        eachLine(doc, node, from, to, (line) => {
+          if (line.from === markLine) return;
           out.push({
             kind: "mark",
             from: Math.max(node.from, line.from),
@@ -179,7 +178,7 @@ function blocks(
         case "HTMLBlock":
         case "CommentBlock":
         case "ProcessingInstructionBlock":
-          eachLine(node, (line) => {
+          eachLine(doc, node, from, to, (line) => {
             out.push({ kind: "line", at: line.from, cls: "sg-html-line" });
             mono.add(line.from);
           });
@@ -278,15 +277,13 @@ function code(
   const { doc } = src;
   const first = doc.lineAt(node.from).from;
   const last = doc.lineAt(node.to).from;
-  for (let pos = Math.max(node.from, from); pos <= Math.min(node.to, to);) {
-    const line = doc.lineAt(pos);
+  eachLine(doc, node, from, to, (line) => {
     let cls = "sg-code-line";
     if (line.from === first) cls += " sg-code-first";
     if (line.from === last) cls += " sg-code-last";
     out.push({ kind: "line", at: line.from, cls });
     mono.add(line.from);
-    pos = line.to + 1;
-  }
+  });
   if (node.name !== "FencedCode") return;
   const shown = reveal(node.from, node.to);
   for (let child = node.firstChild; child; child = child.nextSibling) {
@@ -437,10 +434,6 @@ function cellPieces(cell: SyntaxNode, src: Source): Piece[] {
   return out;
 }
 
-/** A rough width for text, for when there is no page to measure it on. */
-const estimate: Measure = (text, style) =>
-  text.length * (style.code ? 0.55 : 0.5) * (style.bold ? 1.08 : 1);
-
 /**
  * The width a cell's content needs on one row, and the width of its longest word, in ems, with
  * its hidden syntax left out.
@@ -535,12 +528,10 @@ function table(
 ) {
   const { doc } = src;
   if (reveal(node.from, node.to)) {
-    for (let pos = Math.max(node.from, from); pos <= Math.min(node.to, to);) {
-      const line = doc.lineAt(pos);
+    eachLine(doc, node, from, to, (line) => {
       out.push({ kind: "line", at: line.from, cls: "sg-table-source" });
       mono.add(line.from);
-      pos = line.to + 1;
-    }
+    });
     return;
   }
   const header = node.getChild("TableHeader");
@@ -560,7 +551,6 @@ function table(
   // A column is as wide as its widest cell, up to a limit past which the cell wraps, and is
   // never squeezed narrower than its longest word while there is room. The 1.5em is the cell's
   // padding and a little room for the measurement to be off by.
-  const measure = src.measure ?? estimate;
   const widths: number[] = [];
   const floors: number[] = [];
   aligns.forEach((_, column) => {
@@ -569,7 +559,11 @@ function table(
     for (const row of rows) {
       const cell = row.cells[column];
       if (!cell?.text) continue;
-      const { width, word } = cellWidth(cell, row.kind === "header", measure);
+      const { width, word } = cellWidth(
+        cell,
+        row.kind === "header",
+        src.measure,
+      );
       if (width > widest) widest = width;
       if (word > longest) longest = word;
     }

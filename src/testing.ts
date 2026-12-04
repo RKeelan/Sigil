@@ -7,6 +7,7 @@ import {
 } from "@codemirror/state";
 import { fenceLanguage } from "./markdown/languages.ts";
 import { markdownLanguage } from "./markdown/parser.ts";
+import { type Misspelling, misspellings } from "./spell.ts";
 
 /** Loads the grammars of the languages fences name, so that their code is parsed at once. */
 export async function loadLanguages(...names: string[]): Promise<void> {
@@ -67,4 +68,13 @@ export function run(
     },
   });
   return handled ? marked(state) : null;
+}
+
+/** The misspellings marked in a document, in order. */
+export function misspellingsIn(state: EditorState): Misspelling[] {
+  const found: Misspelling[] = [];
+  state.field(misspellings, false)?.between(0, state.doc.length, (from, to) => {
+    found.push({ from, to });
+  });
+  return found;
 }

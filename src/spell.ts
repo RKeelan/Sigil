@@ -42,7 +42,7 @@ const forgetWord = StateEffect.define<string>();
 const misspelt = Decoration.mark({ class: "sg-misspelt" });
 
 /** The misspellings found so far. One that is edited is dropped until it is checked again. */
-const misspellings = StateField.define<DecorationSet>({
+export const misspellings = StateField.define<DecorationSet>({
   create: () => Decoration.none,
   update(value, tr) {
     if (tr.docChanged) {
@@ -76,15 +76,6 @@ const misspellings = StateField.define<DecorationSet>({
   },
   provide: (field) => EditorView.decorations.from(field),
 });
-
-/** The misspellings marked in a document, in order. */
-export function misspellingsIn(state: EditorState): Misspelling[] {
-  const found: Misspelling[] = [];
-  state.field(misspellings, false)?.between(0, state.doc.length, (from, to) => {
-    found.push({ from, to });
-  });
-  return found;
-}
 
 /** Syntax whose text isn't prose, and so isn't checked. */
 const unchecked =

@@ -6,12 +6,7 @@ import {
   StateField,
   type Transaction,
 } from "@codemirror/state";
-
-/** A range of the document, from `from` to `to`. */
-export interface Span {
-  from: number;
-  to: number;
-}
+import type { Reveal, Span } from "./pieces.ts";
 
 /**
  * How much raw source the cursor reveals: the whole of each source line the selection touches,
@@ -83,6 +78,27 @@ export interface Revealed {
    * block or setext heading. In construct scope, the selection's own ranges.
    */
   spans: readonly Span[];
+}
+
+/** Whether any of `spans` touches the range from `from` to `to`, ends included. */
+export function touches(
+  spans: readonly Span[],
+  from: number,
+  to: number,
+): boolean {
+  return spans.some((span) => span.from <= to && span.to >= from);
+}
+
+/**
+ * Whether syntax is shown. In line scope, syntax is shown where it is on a revealed line. In
+ * construct scope, it is shown where the selection touches the construct it belongs to, ends
+ * included, so that a cursor just before or after a construct reveals it.
+ */
+export function revealIn({ scope, spans }: Revealed): Reveal {
+  const shown = (from: number, to: number) => touches(spans, from, to);
+  if (scope === "line") return shown;
+  return (from, to, construct) =>
+    construct ? shown(construct.from, construct.to) : shown(from, to);
 }
 
 function revealedIn(state: EditorState): Revealed {

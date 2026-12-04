@@ -136,7 +136,7 @@ class RemovedLines extends WidgetType {
         frontMatterTo: frontMatterEnd(this.base),
         measure: measureIn(view),
       };
-      const lines = renderLines(src, this.from + 1, this.to, [], doc);
+      const lines = renderLines(src, this.from + 1, this.to, doc);
       lines.forEach((line, index) => {
         line.dataset.line = String(this.from + 1 + index);
       });
@@ -212,7 +212,7 @@ class ActionMarker extends GutterMarker {
       // Acting on mousedown, with its default prevented, keeps the editor's selection.
       button.addEventListener("mousedown", (event) => {
         event.preventDefault();
-        act(view, this.key, next);
+        applyChange(view, this.key, next);
       });
     }
     return dom;
@@ -479,12 +479,14 @@ function lineChanges(text: Text, lines: readonly string[]): ChangeSet {
 }
 
 /**
+ * Stages or unstages the change with the given key, as its buttons would.
+ *
  * Stages or unstages a change, or the part of it the selection takes, and with `next`, moves the
  * cursor to the next change, going round to the first after the last. What the index should hold
  * is worked out as lines and handed over; nothing here knows about Git. Staging changes the base,
  * the index, and unstaging changes the document, which in the Staged view is the index.
  */
-function act(view: EditorView, key: string, next = false) {
+export function applyChange(view: EditorView, key: string, next = false) {
   const { state } = view;
   const base = state.field(bases);
   const blocks = shownChanges(state);
@@ -549,11 +551,6 @@ function goToNext(
     effects: EditorView.scrollIntoView(pos, { y: "center" }),
   });
   view.focus();
-}
-
-/** Stages or unstages the change with the given key, as its buttons would. */
-export function applyChange(view: EditorView, key: string, next = false) {
-  act(view, key, next);
 }
 
 /**

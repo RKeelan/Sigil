@@ -21,7 +21,7 @@ export interface Item {
 }
 
 /** One part of what comes before a line's content. */
-export type PrefixToken =
+type PrefixToken =
   /** Indentation that puts the line inside `levels` enclosing list items. */
   | { type: "indent"; from: number; to: number; levels: number }
   /** A `>` and the space after it. */
@@ -93,7 +93,7 @@ const containers = new Set(["Blockquote", "FencedQuote", "ListItem"]);
  * The quotes and list items a line is inside, outermost first. The tree mounted over a fenced
  * block's code isn't entered, so that Markdown in a fenced block adds none.
  */
-export function containersOf(tree: Tree, line: Line): SyntaxNode[] {
+function containersOf(tree: Tree, line: Line): SyntaxNode[] {
   let node: SyntaxNode | null = line.text.trimEnd().length
     ? lineEndNode(tree, line)
     : tree.resolve(line.from, 0);

@@ -15,26 +15,12 @@ import { measureIn, remeasure } from "./measure.ts";
 import {
   buildPieces,
   type Piece,
-  type Reveal,
   type Source,
   type WidgetSpec,
 } from "./pieces.ts";
-import { pointerDown, type Revealed, revealed, setPointer } from "./reveal.ts";
+import { pointerDown, revealed, revealIn, setPointer } from "./reveal.ts";
 
 export { type RevealScope, revealScope } from "./reveal.ts";
-
-/**
- * Whether syntax is shown. In line scope, syntax is shown where it is on a revealed line. In
- * construct scope, it is shown where the selection touches the construct it belongs to, ends
- * included, so that a cursor just before or after a construct reveals it.
- */
-export function revealIn({ scope, spans }: Revealed): Reveal {
-  const touches = (from: number, to: number) =>
-    spans.some((span) => span.from <= to && span.to >= from);
-  if (scope === "line") return touches;
-  return (from, to, construct) =>
-    construct ? touches(construct.from, construct.to) : touches(from, to);
-}
 
 function sameSpec(a: WidgetSpec, b: WidgetSpec): boolean {
   if (a.type !== b.type) return false;

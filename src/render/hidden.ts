@@ -24,7 +24,8 @@ import type { SyntaxNode, Tree } from "@lezer/common";
 import { frontMatterEnd } from "../markdown/parser.ts";
 import type { Palette } from "../theme.ts";
 import { DiagramWidget, isDiagram } from "./diagram.ts";
-import { revealed, type Span } from "./reveal.ts";
+import type { Span } from "./pieces.ts";
+import { revealed, touches } from "./reveal.ts";
 
 /**
  * A line that is left out of the view while the construct it belongs to doesn't show its source:
@@ -221,9 +222,7 @@ function hiddenOf(
   const { spans } = state.field(revealed);
   const keep = state.facet(keepLineShown);
   const shown = (line: HiddenLine) =>
-    spans.some(
-      (span) => span.from <= line.block.to && span.to >= line.block.from,
-    ) ||
+    touches(spans, line.block.from, line.block.to) ||
     keep.some((reason) => reason(state, state.doc.lineAt(line.from).number));
   // A diagram is drawn in place of all of its lines or none of them.
   const diagrams = new Set<number>();
@@ -348,7 +347,7 @@ export function hiddenLines(state: EditorState): readonly HiddenLine[] {
  * comes from below, and the start when it comes from above. Both are in the line's construct, so
  * the cursor there shows the line in either reveal scope.
  */
-export function entryPoint(line: HiddenLine, fromBelow: boolean): number {
+function entryPoint(line: HiddenLine, fromBelow: boolean): number {
   return fromBelow
     ? Math.min(line.to, line.block.to)
     : Math.max(line.from, line.block.from);
