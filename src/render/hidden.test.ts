@@ -2,10 +2,18 @@ import { describe, expect, test } from "bun:test";
 import { moveLineUp } from "@codemirror/commands";
 import type { EditorState } from "@codemirror/state";
 import { EditorSelection } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import { marked, run, sourceOf, stateOf } from "../testing.ts";
+import {
+  DiagramWidget,
+  diagramPlace,
+  type Place,
+  type Room,
+} from "./diagram.ts";
 import {
   hiddenLines,
   keepLineShown,
+  setRoom,
   stopOnHidden,
   hideableLinesIn,
 } from "./hidden.ts";
@@ -148,6 +156,80 @@ describe("lines of display math", () => {
     expect(mathLines("$$\n$$")).toEqual([]);
     expect(mathLines("- a\n\n  $$\n  x\n  $$")).toEqual([]);
     expect(mathLines("> ```math\n> x\n> ```")).toEqual([undefined]);
+  });
+});
+
+/**
+ * Where a state draws the diagrams whose source is shown: each one's place beside its source, or
+ * null for one drawn below it, and the numbers of the lines narrowed to end where a diagram
+ * starts, with the style that narrows them.
+ */
+function diagramPlaces(state: EditorState) {
+  const beside: (Place | null)[] = [];
+  const narrowed: [number, string][] = [];
+  for (const source of state.facet(EditorView.decorations)) {
+    if (typeof source === "function") continue;
+    source.between(0, state.doc.length, (from, to, deco) => {
+      const { widget, attributes } = deco.spec;
+      if (widget instanceof DiagramWidget && from === to)
+        beside.push(widget.beside);
+      if (deco.spec.class === "sg-diagram-source")
+        narrowed.push([state.doc.lineAt(from).number, attributes?.style]);
+    });
+  }
+  return { beside, narrowed };
+}
+
+describe("a diagram whose source is shown", () => {
+  const diagram = "intro\n\n```mermaid\ngraph LR\nA --> B\n```\n\nend";
+  const block = ["```mermaid", "graph LR", "A --> B", "```"];
+  const inside = diagram.replace("A -->", "A¦ -->");
+  const measured = (state: EditorState, room: Room) =>
+    state.update({ effects: setRoom.of(room) }).state;
+  const open = { column: 45, view: 60 };
+
+  test("is drawn below its source until the room beside it is known", () => {
+    expect(diagramPlaces(stateOf(inside, livePreview()))).toEqual({
+      beside: [null],
+      narrowed: [],
+    });
+  });
+
+  test("is drawn beside its source, whose lines end where it starts, when there is room for both", () => {
+    const state = measured(stateOf(inside, livePreview()), open);
+    const place = diagramPlace(block, open);
+    expect(place).not.toBeNull();
+    const style = `margin-right: calc(100% - ${place?.left}em)`;
+    expect(diagramPlaces(state)).toEqual({
+      beside: [place],
+      narrowed: [
+        [3, style],
+        [4, style],
+        [5, style],
+        [6, style],
+      ],
+    });
+  });
+
+  test("goes back below its source when the editor narrows", () => {
+    const narrow = { column: 30, view: 30 };
+    const state = measured(
+      measured(stateOf(inside, livePreview()), open),
+      narrow,
+    );
+    expect(diagramPlaces(state)).toEqual({ beside: [null], narrowed: [] });
+  });
+
+  test("stays beside its source as the document is edited", () => {
+    let state = measured(stateOf(inside, livePreview()), open);
+    state = state.update({ changes: { from: 0, insert: "more " } }).state;
+    expect(diagramPlaces(state).beside).toEqual([diagramPlace(block, open)]);
+  });
+
+  test("is one of the drawn blocks that goes beside its source, which display math doesn't", () => {
+    const math = "intro\n\n$$\nx¦^2\n$$\n\nend";
+    const state = measured(stateOf(math, livePreview()), open);
+    expect(diagramPlaces(state)).toEqual({ beside: [], narrowed: [] });
   });
 });
 

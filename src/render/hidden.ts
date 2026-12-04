@@ -8,6 +8,7 @@ import {
   type Range,
   Prec,
   type SelectionRange,
+  StateEffect,
   StateField,
   type Text,
   type Transaction,
@@ -19,12 +20,21 @@ import {
   type DecorationSet,
   EditorView,
   keymap,
+  ViewPlugin,
   type WidgetType,
 } from "@codemirror/view";
 import type { SyntaxNode, Tree } from "@lezer/common";
 import { frontMatterEnd } from "../markdown/parser.ts";
 import type { Palette } from "../theme.ts";
-import { DiagramWidget, isDiagram } from "./diagram.ts";
+import {
+  DiagramWidget,
+  diagramPlace,
+  isDiagram,
+  type Place,
+  placeDiagrams,
+  type Room,
+  textSize,
+} from "./diagram.ts";
 import { isMathFence, MathWidget } from "./math.ts";
 import type { Span } from "./pieces.ts";
 import { revealed, touches } from "./reveal.ts";
@@ -269,10 +279,31 @@ interface Hidden {
   candidates: readonly HiddenLine[];
   /** The lines left out of the view. */
   lines: readonly HiddenLine[];
-  /** The last lines of the drawn blocks whose source is shown, below which they are drawn. */
+  /** The last lines of the drawn blocks whose source is shown, after which they are drawn. */
   shown: readonly HiddenLine[];
+  /**
+   * For each drawn block whose source is shown, where it is drawn beside its source, or null when
+   * it is drawn below. Only a diagram is drawn beside its source.
+   */
+  places: readonly (Place | null)[];
+  /** The room to the right of the editor's lines, or null before it is measured. */
+  room: Room | null;
   palette: Palette;
   decorations: DecorationSet;
+}
+
+/** Gives the room to the right of the start of the editor's lines, as measured. */
+export const setRoom = StateEffect.define<Room>();
+
+function sameRoom(a: Room | null, b: Room | null): boolean {
+  return (
+    a === b ||
+    (a !== null && b !== null && a.column === b.column && a.view === b.view)
+  );
+}
+
+function samePlace(a: Place | null, b: Place | null | undefined): boolean {
+  return a === b || (!!a && !!b && a.left === b.left && a.width === b.width);
 }
 
 function hiddenOf(
@@ -323,20 +354,45 @@ function sameDrawn(a: Drawn | undefined, b: Drawn | undefined): boolean {
   return a?.kind === b?.kind && a?.source === b?.source;
 }
 
-/** The widget a block is drawn as. */
-function drawing(drawn: Drawn, palette: Palette): WidgetType {
+/** The widget a block is drawn as, beside its source where `place` says. */
+function drawing(
+  drawn: Drawn,
+  palette: Palette,
+  place: Place | null = null,
+): WidgetType {
   return drawn.kind === "diagram"
-    ? new DiagramWidget(drawn.source, palette)
+    ? new DiagramWidget(drawn.source, palette, place)
     : new MathWidget(drawn.source);
 }
 
 /**
+ * Where each shown diagram is drawn beside its source, as `diagramPlace` gives it. Display math
+ * is always drawn below its source.
+ */
+function placesOf(
+  doc: Text,
+  shown: readonly HiddenLine[],
+  room: Room | null,
+): (Place | null)[] {
+  return shown.map((line) => {
+    if (line.drawn?.kind !== "diagram") return null;
+    const texts: string[] = [];
+    const last = doc.lineAt(line.from).number;
+    for (let n = doc.lineAt(line.block.from).number; n <= last; n++)
+      texts.push(doc.line(n).text);
+    return diagramPlace(texts, room);
+  });
+}
+
+/**
  * Leaves the hidden lines out of the view, drawing each drawn block in place of its lines, and
- * draws a block whose source is shown below its source.
+ * draws a block whose source is shown beside its source, where `places` says, or below it.
  */
 function decorate(
+  doc: Text,
   lines: readonly HiddenLine[],
   shown: readonly HiddenLine[],
+  places: readonly (Place | null)[],
   palette: Palette,
 ): DecorationSet {
   const ranges: Range<Decoration>[] = [];
@@ -356,16 +412,29 @@ function decorate(
       Decoration.replace({ block: true, widget }).range(line.from, last.to),
     );
   }
-  for (const line of shown) {
-    const widget = drawing(line.drawn as Drawn, palette);
+  shown.forEach((line, i) => {
+    const place = places[i] ?? null;
+    const widget = drawing(line.drawn as Drawn, palette, place);
     ranges.push(
       Decoration.widget({ block: true, side: 1, widget }).range(line.to),
     );
-  }
+    if (!place) return;
+    // The source's lines end where the diagram starts, and wrap there.
+    const narrow = Decoration.line({
+      class: "sg-diagram-source",
+      attributes: { style: `margin-right: calc(100% - ${place.left}em)` },
+    });
+    for (let at = line.block.from; at <= line.from; at = doc.lineAt(at).to + 1)
+      ranges.push(narrow.range(doc.lineAt(at).from));
+  });
   return Decoration.set(ranges, true);
 }
 
-function hide(state: EditorState, previous?: Hidden): Hidden {
+function hide(
+  state: EditorState,
+  room: Room | null,
+  previous?: Hidden,
+): Hidden {
   const { doc } = state;
   const tree = syntaxTree(state);
   const palette: Palette = state.facet(EditorView.darkTheme) ? "dark" : "light";
@@ -375,36 +444,104 @@ function hide(state: EditorState, previous?: Hidden): Hidden {
       : hideableLinesIn(doc, tree);
   const lines = hiddenOf(state, candidates);
   const shown = shownDrawings(candidates, lines);
+  const places = placesOf(doc, shown, room);
   if (
     previous &&
     previous.palette === palette &&
     sameLines(previous.lines, lines) &&
-    sameLines(previous.shown, shown)
+    sameLines(previous.shown, shown) &&
+    places.every((place, i) => samePlace(place, previous.places[i]))
   )
-    return previous.candidates === candidates
+    return previous.candidates === candidates && sameRoom(previous.room, room)
       ? previous
-      : { ...previous, doc, tree, candidates, lines, shown };
+      : { ...previous, doc, tree, candidates, lines, shown, room };
   return {
     doc,
     tree,
     candidates,
     lines,
     shown,
+    places,
+    room,
     palette,
-    decorations: decorate(lines, shown, palette),
+    decorations: decorate(doc, lines, shown, places, palette),
   };
 }
 
 /**
  * The lines left out of the view, and the diagrams and display math drawn. Leaving out a line
  * changes the view's height, and so does drawing a block, so the decorations have to come from
- * the state and not from a view plugin.
+ * the state and not from a view plugin. Whether a diagram is drawn beside its source depends on
+ * the room to the right of the editor's lines, which a view plugin measures and gives the state.
  */
 const hidden = StateField.define<Hidden>({
-  create: (state) => hide(state),
-  update: (value, tr) => hide(tr.state, value),
+  create: (state) => hide(state, null),
+  update: (value, tr) => {
+    let room = value.room;
+    for (const effect of tr.effects)
+      if (effect.is(setRoom)) room = effect.value;
+    return hide(tr.state, room, value);
+  },
   provide: (field) =>
     EditorView.decorations.from(field, (value) => value.decorations),
+});
+
+const measuring = {};
+
+/**
+ * The room to the right of the start of the editor's lines, in ems of the text's size, or null
+ * when the editor isn't laid out.
+ */
+function measureRoom(view: EditorView): Room | null {
+  const lines = view.contentDOM.getBoundingClientRect();
+  if (lines.width <= 0) return null;
+  const size = textSize(view) * view.scaleX;
+  const em = (px: number) => Math.round(((px - lines.left) / size) * 10) / 10;
+  const column = em(lines.right);
+  // The scroller's padding on the right keeps the text clear of the minimap, and its client
+  // width leaves out the scroll bar.
+  const scroller = view.scrollDOM;
+  const padding = Number.parseFloat(
+    view.dom.ownerDocument.defaultView?.getComputedStyle(scroller)
+      .paddingRight ?? "",
+  );
+  const right =
+    scroller.getBoundingClientRect().left +
+    (scroller.clientLeft + scroller.clientWidth - (padding || 0)) * view.scaleX;
+  return { column, view: Math.max(column, em(right)) };
+}
+
+/**
+ * Measures the room to the right of the editor's lines whenever the editor's geometry changes,
+ * gives it to the state when it has changed, and places the diagrams drawn beside their source.
+ */
+const lineRoom = ViewPlugin.define((view) => {
+  let destroyed = false;
+  const measure = () =>
+    view.requestMeasure<Room | null>({
+      key: measuring,
+      read: measureRoom,
+      write: (room, view) => {
+        if (room === null || sameRoom(room, view.state.field(hidden).room))
+          return;
+        // A measurement can't update the state, so the room is given just after it.
+        queueMicrotask(() => {
+          if (!destroyed && !sameRoom(view.state.field(hidden).room, room))
+            view.dispatch({ effects: setRoom.of(room) });
+        });
+      },
+    });
+  measure();
+  return {
+    update(update) {
+      if (update.geometryChanged) measure();
+      if (update.geometryChanged || update.docChanged || update.viewportChanged)
+        placeDiagrams(update.view);
+    },
+    destroy() {
+      destroyed = true;
+    },
+  };
 });
 
 /** The lines left out of the view. */
@@ -542,6 +679,7 @@ const guard = EditorState.transactionFilter.of(
 export function syntaxLines(): Extension {
   return [
     hidden,
+    lineRoom,
     guard,
     Prec.high(
       keymap.of([

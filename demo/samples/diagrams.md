@@ -1,6 +1,6 @@
 # Diagrams
 
-A fenced block of Mermaid code is drawn as a diagram while the cursor is elsewhere. Click a diagram, or move the cursor onto it, to edit its source, which is shown above the diagram:
+A fenced block of Mermaid code is drawn as a diagram while the cursor is elsewhere. Click a diagram, or move the cursor onto it, to edit its source, which is shown beside the diagram, or above it when there isn't room for both:
 
 ```mermaid
 flowchart LR

@@ -301,9 +301,17 @@ const styles = EditorView.theme({
   },
   ".sg-fold-open": { marginLeft: "1em" },
 
-  // Diagrams, which are drawn at their own size, centred in the column, and scaled down to fit.
+  // Diagrams, which are drawn at their own size, centred in their part of the view, and scaled
+  // down to fit. One drawn beside its source is placed to the right of its source's lines, and
+  // may reach past the column into the margin, level with the top of its block; its widget, below
+  // the block, takes up only as much room as the diagram reaches past the block.
+  ".sg-drawing": { padding: "0.5em 1.4em 0.5em var(--sg-pad)" },
+  ".sg-diagram-beside": { position: "relative" },
+  ".sg-diagram-beside > .sg-drawing": {
+    position: "absolute",
+    boxSizing: "border-box",
+  },
   ".sg-diagram": {
-    padding: "0.5em 1.4em 0.5em var(--sg-pad)",
     textAlign: "center",
     cursor: "text",
     // Keep the editor's line-wrapping rules out of Mermaid's HTML labels, which are measured
@@ -514,9 +522,18 @@ const styles = EditorView.theme({
     backgroundImage:
       "linear-gradient(var(--sg-removed-bar), var(--sg-removed-bar))",
   },
-  ".cm-gutters.cm-gutters-after": { backgroundColor: "var(--sg-bg)" },
+  // A diagram drawn beside its source can reach under the gutter of buttons after the column, so
+  // the gutter has no background, and only its buttons take the pointer.
+  ".cm-gutters.cm-gutters-after": {
+    backgroundColor: "transparent",
+    pointerEvents: "none",
+  },
   ".sg-actions .cm-gutterElement": { padding: "0 0.6em 0 0.3em" },
-  ".sg-action-group": { display: "inline-flex", gap: "0.3em" },
+  ".sg-action-group": {
+    display: "inline-flex",
+    gap: "0.3em",
+    pointerEvents: "auto",
+  },
   ".sg-action, .sg-action-next, .sg-action-spacer": {
     padding: "0.1em 0.5em",
     border: `1px solid ${rule}`,
@@ -574,8 +591,19 @@ const styles = EditorView.theme({
  */
 const characterWidth = 0.48;
 
+/**
+ * The width of a character of code, as a fraction of the text's size: IBM Plex Mono's characters
+ * are 0.6 of its size wide, and code is set at 0.9 of the text's size.
+ */
+export const codeCharacterWidth = 0.54;
+
 /** The padding on either side of a line's text: `--sg-pad` before it and 1.4em after. */
-const linePadding = 2.5;
+export const linePadding = 2.5;
+
+/** The width, in ems, of a line that holds `characters` characters of prose, padding included. */
+export function proseWidth(characters: number): number {
+  return characters * characterWidth + linePadding;
+}
 
 /**
  * Limits the text to a column `measure` characters wide, centred in the view with the gutters
@@ -588,7 +616,7 @@ export function measureTheme(measure: number | null): Extension {
   // the content, whichever of them are there.
   return EditorView.theme({
     ".cm-content": {
-      maxWidth: `${measure * characterWidth + linePadding}em`,
+      maxWidth: `${proseWidth(measure)}em`,
     },
     ".cm-gutters.cm-gutters-before": { marginLeft: "auto" },
     ".cm-gutters.cm-gutters-after": { marginRight: "auto" },

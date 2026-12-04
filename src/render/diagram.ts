@@ -1,12 +1,84 @@
 import { EditorView, WidgetType } from "@codemirror/view";
 import type { Mermaid, MermaidConfig } from "mermaid";
 import { fenceName } from "../markdown/languages.ts";
-import { colour, type Palette, serif } from "../theme.ts";
+import {
+  codeCharacterWidth,
+  colour,
+  linePadding,
+  type Palette,
+  proseWidth,
+  serif,
+} from "../theme.ts";
 import { withStyles } from "./styles.ts";
 
 /** Whether a fenced block's info string names a language that is drawn as a diagram. */
 export function isDiagram(info: string): boolean {
   return fenceName(info) === "mermaid";
+}
+
+/**
+ * The narrowest room, in ems, a diagram is drawn in beside its source: the narrowest measure text is
+ * set in, 45 characters, since the diagram's labels are set in the document's font and size.
+ */
+export function diagramColumn(): number {
+  // A function rather than a constant, since the theme imports this module indirectly.
+  return proseWidth(45);
+}
+
+/** The number of columns a line of code takes up, with tab stops four columns apart. */
+function columns(text: string): number {
+  let n = 0;
+  for (const ch of text) n = ch === "\t" ? n + 4 - (n % 4) : n + 1;
+  return n;
+}
+
+/**
+ * The room to the right of the start of the editor's lines, in ems of the text's size, measured
+ * from the left edge of the lines.
+ */
+export interface Room {
+  /** Where the lines end: the right edge of the text's column. */
+  column: number;
+  /**
+   * Where the room in the view ends: its right edge, short of the minimap and the scroll bar.
+   * The gutter of Stage buttons after the column is in this room (see `diagramPlace`).
+   */
+  view: number;
+}
+
+/**
+ * Where a diagram drawn beside its source goes, in ems from the left edge of the editor's lines.
+ * Its source's lines end at `left`.
+ */
+export interface Place {
+  left: number;
+  width: number;
+}
+
+/**
+ * Where the diagram whose source is `lines` is drawn beside it, or null when there isn't room for
+ * both and it is drawn below. The source keeps as much of the column as its longest line needs,
+ * with a column to spare for the cursor, and the diagram takes the rest of the column and the
+ * margin to its right, as far as the view's room goes. It needs at least `diagramColumn()`.
+ *
+ * The diagram passes under the gutter of Stage buttons after the column. That gutter is as wide
+ * as its widest buttons whether or not any are shown, which at the default measure is most of the
+ * margin, and beside a diagram's block it can hold buttons only for changes in the block itself.
+ * The gutter has no background, so the diagram shows through it, and its buttons stay above the
+ * diagram, where they can be clicked.
+ */
+export function diagramPlace(
+  lines: readonly string[],
+  room: Room | null,
+): Place | null {
+  if (room === null) return null;
+  const longest = Math.max(0, ...lines.map(columns));
+  const left = Math.min(
+    room.column,
+    Math.ceil(((longest + 1) * codeCharacterWidth + linePadding) * 100) / 100,
+  );
+  const width = Math.round((room.view - left) * 100) / 100;
+  return width >= diagramColumn() ? { left, width } : null;
 }
 
 /** A diagram as drawn: its SVG, outside the page, and its styles, or why it couldn't be drawn. */
@@ -207,7 +279,7 @@ export function show(dom: HTMLElement, drawing: Drawing, nonce?: string) {
 }
 
 /** The size of the document's text, in pixels, which a diagram's text is drawn at. */
-function textSize(view: EditorView): number {
+export function textSize(view: EditorView): number {
   const window = view.dom.ownerDocument.defaultView;
   const size = Number.parseFloat(
     window?.getComputedStyle(view.contentDOM).fontSize ?? "",
@@ -218,22 +290,102 @@ function textSize(view: EditorView): number {
 /** What each element is waiting to show, so that a drawing that comes too late is dropped. */
 const waiting = new WeakMap<HTMLElement, object>();
 
-/** A Mermaid diagram, drawn from its source in the editor's palette. */
+/** The widget that last drew each diagram that is drawn beside its source. */
+const besideWidgets = new WeakMap<HTMLElement, DiagramWidget>();
+
+interface Placement {
+  dom: HTMLElement;
+  drawing: HTMLElement;
+  /** How far the top of the diagram's block is above the widget, in pixels. */
+  above: number;
+  /** The height of the drawing, in pixels. */
+  height: number;
+}
+
+const placing = {};
+
+/**
+ * Places each diagram drawn beside its source: its top level with the top of its block, and its
+ * widget, which follows the block, as tall as the diagram reaches below the block, so that the
+ * text after the block starts below the diagram.
+ */
+export function placeDiagrams(view: EditorView) {
+  view.requestMeasure<Placement[]>({
+    key: placing,
+    read(view) {
+      const { doc } = view.state;
+      const out: Placement[] = [];
+      for (const dom of view.contentDOM.querySelectorAll<HTMLElement>(
+        ".sg-diagram-beside",
+      )) {
+        const widget = besideWidgets.get(dom);
+        const drawing = dom.firstElementChild as HTMLElement | null;
+        if (!widget || !drawing) continue;
+        const last = doc.lineAt(view.posAtDOM(dom)).number;
+        const first = doc.line(Math.max(1, last - widget.lines + 1));
+        const top = view.lineBlockAt(first.from).top;
+        const at =
+          (dom.getBoundingClientRect().top - view.documentTop) / view.scaleY;
+        out.push({
+          dom,
+          drawing,
+          above: Math.max(0, at - top),
+          height: drawing.offsetHeight,
+        });
+      }
+      return out;
+    },
+    write(placements, view) {
+      let moved = false;
+      for (const { dom, drawing, above, height } of placements) {
+        const top = `${-above}px`;
+        const room = `${Math.max(0, height - above)}px`;
+        if (drawing.style.top !== top) drawing.style.top = top;
+        if (dom.style.height !== room) {
+          dom.style.height = room;
+          moved = true;
+        }
+      }
+      // The widget's new height moves the text after it, which has to be measured again.
+      if (moved) placeDiagrams(view);
+    },
+  });
+}
+
+/**
+ * A Mermaid diagram, drawn from its source in the editor's palette. It is drawn below whatever
+ * comes before it, or, when `beside` says where, beside its source, level with the top of its
+ * block.
+ */
 export class DiagramWidget extends WidgetType {
+  /** The number of lines in the diagram's block, fences included. */
+  readonly lines: number;
+
   constructor(
     readonly source: string,
     readonly palette: Palette,
+    readonly beside: Place | null = null,
   ) {
     super();
+    this.lines = source.split("\n").length + 2;
   }
 
   override eq(other: DiagramWidget) {
-    return other.source === this.source && other.palette === this.palette;
+    return (
+      other.source === this.source &&
+      other.palette === this.palette &&
+      other.beside?.left === this.beside?.left &&
+      other.beside?.width === this.beside?.width
+    );
   }
 
   override toDOM(view: EditorView) {
-    const dom = view.dom.ownerDocument.createElement("div");
+    const doc = view.dom.ownerDocument;
+    const dom = doc.createElement("div");
     dom.className = "sg-diagram";
+    const drawing = doc.createElement("div");
+    drawing.className = "sg-drawing";
+    dom.append(drawing);
     this.fill(dom, view);
     return dom;
   }
@@ -252,6 +404,20 @@ export class DiagramWidget extends WidgetType {
   }
 
   private fill(dom: HTMLElement, view: EditorView) {
+    const holder = dom.firstElementChild as HTMLElement;
+    dom.classList.toggle("sg-diagram-beside", this.beside !== null);
+    if (this.beside === null) {
+      besideWidgets.delete(dom);
+      dom.style.height = "";
+      holder.style.left = "";
+      holder.style.width = "";
+      holder.style.top = "";
+    } else {
+      besideWidgets.set(dom, this);
+      holder.style.left = `${this.beside.left}em`;
+      holder.style.width = `${this.beside.width}em`;
+      placeDiagrams(view);
+    }
     const nonce = view.state.facet(EditorView.cspNonce) || undefined;
     const result = drawing(
       this.source,
@@ -261,15 +427,16 @@ export class DiagramWidget extends WidgetType {
       nonce,
     );
     const token = {};
-    waiting.set(dom, token);
+    waiting.set(holder, token);
     if (!(result instanceof Promise)) {
-      show(dom, result, nonce);
+      show(holder, result, nonce);
       return;
     }
     void result.then((done) => {
-      if (waiting.get(dom) !== token) return;
-      show(dom, done, nonce);
+      if (waiting.get(holder) !== token) return;
+      show(holder, done, nonce);
       view.requestMeasure();
+      if (this.beside !== null) placeDiagrams(view);
     });
   }
 }

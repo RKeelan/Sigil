@@ -1,7 +1,9 @@
-import { expect, test } from "./demo.ts";
+import type { Locator } from "@playwright/test";
+import { type DemoPage, expect, test } from "./demo.ts";
 
 // A fenced block of Mermaid code is drawn as a diagram in place of its source, until the cursor
-// is in the block, which shows the source with the diagram below it.
+// is in the block, which shows the source with the diagram beside it, or below it when there
+// isn't room for both.
 
 const flowchart = "```mermaid\nflowchart LR\n    A[Start] --> B[Stop]\n```";
 const doc = `intro\n\n${flowchart}\n\nend\n`;
@@ -99,9 +101,7 @@ test("leaves a diagram's lines out of the numbering", async ({ demo }) => {
   expect(await demo.numbers()).toEqual(["1", "2", "7", "8", "9"]);
 });
 
-test("shows a diagram's source when it is clicked, with the diagram below it", async ({
-  demo,
-}) => {
+test("shows a diagram's source when it is clicked", async ({ demo }) => {
   await demo.open("basics");
   await demo.setText(doc, 0);
   const diagram = demo.page.locator(".sg-diagram");
@@ -110,11 +110,158 @@ test("shows a diagram's source when it is clicked, with the diagram below it", a
   expect(await demo.cursorLine()).toBe(4);
   await expect(demo.line("flowchart LR")).toBeVisible();
   await expect(demo.page.locator(".sg-code-line")).toHaveCount(4);
-  const source = await demo.line("A[Start]").boundingBox();
-  const drawn = await diagram.boundingBox();
-  expect(drawn?.y ?? 0).toBeGreaterThan(source?.y ?? Number.NaN);
   await demo.page.keyboard.press("Control+End");
   await expect(demo.line("flowchart LR")).toHaveCount(0);
+});
+
+/** Where the drawing of the diagram whose source is shown is, and the source's lines. */
+async function layout(demo: DemoPage) {
+  const drawing = demo.page.locator(".sg-drawing svg");
+  await expect(drawing).toBeVisible();
+  const box = async (locator: Locator) => {
+    const found = await locator.boundingBox();
+    if (!found) throw new Error("Not on the page.");
+    return found;
+  };
+  return {
+    drawing: await box(drawing),
+    fence: await box(demo.line("```mermaid")),
+    code: await box(demo.line("A[Start]")),
+    close: await box(demo.page.locator(".sg-code-last")),
+    after: await box(demo.line("end")),
+  };
+}
+
+test("draws a diagram beside its source, from the top of its block, when there is room for both", async ({
+  demo,
+}) => {
+  await demo.open("basics");
+  await demo.setText(doc, doc.indexOf("A[Start]"));
+  await expect(demo.page.locator(".sg-diagram-beside")).toHaveCount(1);
+  const { drawing, fence, code, close, after } = await layout(demo);
+  // The source's lines end where the diagram's column starts.
+  expect(drawing.x).toBeGreaterThanOrEqual(code.x + code.width);
+  expect(drawing.y).toBeGreaterThanOrEqual(fence.y);
+  expect(drawing.y).toBeLessThan(fence.y + fence.height);
+  // The text after the block starts below the diagram, or below the block if that is lower.
+  expect(after.y).toBeGreaterThanOrEqual(
+    Math.max(drawing.y + drawing.height, close.y + close.height),
+  );
+});
+
+test("reaches past the column into the margin, short of the minimap, at the default measure", async ({
+  demo,
+}) => {
+  await demo.page.setViewportSize({ width: 1400, height: 900 });
+  await demo.open("basics");
+  await demo.setText(doc, doc.indexOf("A[Start]"));
+  await expect(demo.page.locator(".sg-minimap-shown")).toHaveCount(1);
+  await expect(demo.page.locator(".sg-diagram-beside")).toHaveCount(1);
+  const holder = await demo.page
+    .locator(".sg-diagram-beside .sg-drawing")
+    .boundingBox();
+  const column = await demo.page.locator(".cm-content").boundingBox();
+  const minimap = await demo.page.locator(".sg-minimap").boundingBox();
+  if (!holder || !column || !minimap) throw new Error("Not on the page.");
+  expect(holder.x + holder.width).toBeGreaterThan(column.x + column.width);
+  expect(holder.x + holder.width).toBeLessThanOrEqual(minimap.x + 1);
+});
+
+test("keeps the Stage buttons beside a diagram's block above the diagram, where they take a click", async ({
+  demo,
+}) => {
+  await demo.open("basics");
+  await demo.setText(doc, doc.indexOf("B[Stop]") + "B[Stop]".length);
+  await demo.page.keyboard.type(" --> C");
+  await expect(demo.page.locator(".sg-diagram-beside")).toHaveCount(1);
+  const stage = demo.page.locator(".sg-action").first();
+  await expect(stage).toBeVisible();
+  // The button is over the diagram's part of the view, and nothing covers it.
+  const box = await stage.boundingBox();
+  const holder = await demo.page
+    .locator(".sg-diagram-beside .sg-drawing")
+    .boundingBox();
+  if (!box || !holder) throw new Error("Not on the page.");
+  expect(box.x).toBeGreaterThan(holder.x);
+  expect(box.x + box.width).toBeLessThan(holder.x + holder.width);
+  await stage.click();
+  await expect
+    .poll(() => demo.page.evaluate(() => window.sigil.index))
+    .toContain("B[Stop] --> C");
+});
+
+test("draws a diagram below its source when there isn't room for both", async ({
+  demo,
+}) => {
+  await demo.page.setViewportSize({ width: 600, height: 800 });
+  await demo.open("basics");
+  await demo.setText(doc, doc.indexOf("A[Start]"));
+  const { drawing, close, after } = await layout(demo);
+  await expect(demo.page.locator(".sg-diagram-beside")).toHaveCount(0);
+  expect(drawing.y).toBeGreaterThanOrEqual(close.y + close.height);
+  expect(after.y).toBeGreaterThanOrEqual(drawing.y + drawing.height);
+});
+
+test("moves a diagram between beside and below its source as the editor is resized", async ({
+  demo,
+}) => {
+  await demo.open("basics");
+  await demo.setText(doc, doc.indexOf("A[Start]"));
+  const beside = demo.page.locator(".sg-diagram-beside");
+  await expect(beside).toHaveCount(1);
+  await demo.page.setViewportSize({ width: 500, height: 800 });
+  await expect(beside).toHaveCount(0);
+  const below = await layout(demo);
+  expect(below.drawing.y).toBeGreaterThanOrEqual(
+    below.close.y + below.close.height,
+  );
+  await demo.page.setViewportSize({ width: 1000, height: 800 });
+  await expect(beside).toHaveCount(1);
+});
+
+test("keeps the line being typed on in place as a diagram beside it grows", async ({
+  demo,
+}) => {
+  const tall = "```mermaid\nflowchart TD\n    A[Start] --> B[Stop]\n```";
+  const text = `intro\n\n${tall}\n\nend\n`;
+  await demo.open("basics");
+  await demo.setText(text, text.indexOf("B[Stop]") + "B[Stop]".length);
+  await expect(demo.page.locator(".sg-diagram-beside")).toHaveCount(1);
+  const before = await layout(demo);
+  await demo.page.keyboard.type(" --> C");
+  await expect(
+    demo.page.locator(".sg-drawing .nodeLabel", { hasText: /^C$/ }),
+  ).toBeVisible();
+  const grown = await layout(demo);
+  expect(grown.drawing.height).toBeGreaterThan(before.drawing.height);
+  expect(grown.code.y).toBe(before.code.y);
+  expect(grown.drawing.y).toBe(before.drawing.y);
+  expect(grown.after.y).toBeGreaterThanOrEqual(
+    grown.drawing.y + grown.drawing.height,
+  );
+});
+
+test("wraps a line of a diagram's source that is wider than its column", async ({
+  demo,
+}) => {
+  // Each of these characters is about twice as wide as the column the source's width is worked
+  // out from.
+  const wide =
+    "```mermaid\nflowchart LR\n    A[Start] --> B[開始停止開始停止開始]\n```";
+  const source = `intro\n\n${wide}\n\nend\n`;
+  await demo.open("basics");
+  await demo.setText(source, source.indexOf(" --> B"));
+  await expect(demo.page.locator(".sg-diagram-beside")).toHaveCount(1);
+  const { drawing, fence } = await layout(demo);
+  const text = await demo.line("A[Start]").evaluate((line) => {
+    const range = document.createRange();
+    range.selectNodeContents(line);
+    const rows = new Set([...range.getClientRects()].map((r) => r.top)).size;
+    return { rows, right: range.getBoundingClientRect().right };
+  });
+  expect(text.rows).toBe(2);
+  expect(text.right).toBeLessThanOrEqual(drawing.x);
+  expect(drawing.y).toBeLessThan(fence.y + fence.height);
 });
 
 test("draws a diagram again as its source is edited", async ({ demo }) => {

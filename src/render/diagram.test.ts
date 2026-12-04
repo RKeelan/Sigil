@@ -3,7 +3,15 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { MermaidConfig } from "mermaid";
 import { colour } from "../theme.ts";
-import { DiagramWidget, drawing, isDiagram, prepare, show } from "./diagram.ts";
+import {
+  DiagramWidget,
+  diagramColumn,
+  diagramPlace,
+  drawing,
+  isDiagram,
+  prepare,
+  show,
+} from "./diagram.ts";
 import { withStyles } from "./styles.ts";
 
 /**
@@ -189,22 +197,94 @@ describe("a diagram widget", () => {
   test("shows why a diagram couldn't be drawn", async () => {
     const view = editor();
     const dom = new DiagramWidget("bad graph", "light").toDOM(view);
-    await until(() => dom.classList.contains("sg-diagram-error"));
-    expect(dom.querySelector(".sg-diagram-detail")?.textContent).toBe(
+    const drawing = dom.querySelector(".sg-drawing") as HTMLElement;
+    await until(() => drawing.classList.contains("sg-diagram-error"));
+    expect(drawing.classList.contains("sg-diagram-error")).toBe(true);
+    expect(drawing.querySelector(".sg-diagram-detail")?.textContent).toBe(
       "Parse error on line 1",
     );
     view.destroy();
   });
 
-  test("is the same as another only with the same source and palette", () => {
-    const widget = new DiagramWidget("graph", "light");
-    expect(widget.eq(new DiagramWidget("graph", "light"))).toBe(true);
-    expect(widget.eq(new DiagramWidget("graph", "dark"))).toBe(false);
-    expect(widget.eq(new DiagramWidget("graph LR", "light"))).toBe(false);
+  test("is drawn beside its source, or below, as it is told", async () => {
+    const view = editor();
+    const place = { left: 20, width: 30 };
+    const dom = new DiagramWidget("graph seven", "light", place).toDOM(view);
+    const drawing = dom.querySelector(".sg-drawing") as HTMLElement;
+    expect(dom.classList.contains("sg-diagram-beside")).toBe(true);
+    expect(drawing.style.left).toBe("20em");
+    expect(drawing.style.width).toBe("30em");
+    await until(() => text(dom) !== undefined);
+    new DiagramWidget("graph seven", "light").updateDOM(dom, view);
+    expect(dom.classList.contains("sg-diagram-beside")).toBe(false);
+    expect(drawing.style.left).toBe("");
+    expect(drawing.style.width).toBe("");
+    expect(text(dom)).toBe("graph seven");
+    view.destroy();
+  });
+
+  test("is the same as another only with the same source, palette and place", () => {
+    const place = { left: 20, width: 30 };
+    const widget = new DiagramWidget("graph", "light", place);
+    expect(widget.eq(new DiagramWidget("graph", "light", { ...place }))).toBe(
+      true,
+    );
+    expect(widget.eq(new DiagramWidget("graph", "dark", place))).toBe(false);
+    expect(widget.eq(new DiagramWidget("graph LR", "light", place))).toBe(
+      false,
+    );
+    expect(widget.eq(new DiagramWidget("graph", "light"))).toBe(false);
+    expect(
+      widget.eq(new DiagramWidget("graph", "light", { ...place, width: 31 })),
+    ).toBe(false);
+  });
+
+  test("knows how many lines its block has, fences included", () => {
+    expect(new DiagramWidget("graph\nA --> B", "light").lines).toBe(4);
   });
 
   test("leaves its events to the editor, so that a click shows the source", () => {
     expect(new DiagramWidget("graph", "light").ignoreEvent()).toBe(false);
+  });
+});
+
+describe("where a diagram goes beside its source", () => {
+  // Each column of code is 0.54em wide, a line has 2.5em of padding, and the diagram needs at
+  // least as much room as a 45-character line of prose, 24.1em. This source needs 12 columns.
+  const fence = ["```mermaid", "graph LR", "    A --> B", "```"];
+  const source = 12 * 0.54 + 2.5;
+
+  test("is after the source's longest line, with a column to spare, as far as the view goes", () => {
+    expect(diagramColumn()).toBeCloseTo(24.1);
+    const place = diagramPlace(fence, { column: 45, view: 80 });
+    expect(place?.left).toBeCloseTo(source);
+    expect(place?.width).toBeCloseTo(80 - source);
+  });
+
+  test("counts a tab as reaching the next tab stop", () => {
+    const room = { column: 45, view: 45 };
+    expect(diagramPlace(["\tx", "ab\ty"], room)?.left).toBeCloseTo(
+      6 * 0.54 + 2.5,
+    );
+  });
+
+  test("leaves the source no more than the column", () => {
+    const long = ["x".repeat(100)];
+    expect(diagramPlace(long, { column: 45, view: 80 })).toEqual({
+      left: 45,
+      width: 35,
+    });
+  });
+
+  test("is nowhere when there is too little room beside the source, or it isn't measured", () => {
+    const room = (view: number) => ({ column: 30, view });
+    expect(
+      diagramPlace(fence, room(source + diagramColumn() + 0.01)),
+    ).not.toBeNull();
+    expect(
+      diagramPlace(fence, room(source + diagramColumn() - 0.01)),
+    ).toBeNull();
+    expect(diagramPlace(fence, null)).toBeNull();
   });
 });
 
