@@ -72,6 +72,42 @@ test("draws a diagram's text in the document's font, and its labels fit their bo
   expect(fits).toBe(true);
 });
 
+test("does not re-wrap or clip long unbroken labels inside a diagram", async ({
+  demo,
+}) => {
+  const longLabel =
+    "```mermaid\nflowchart TD\n    A[LongUnbrokenComponentIdentifier] --> B[AnotherLongIdentifierName<br/>second line of text]\n```";
+  await demo.open("basics");
+  await demo.setText(`intro\n\n${longLabel}\n\nend\n`, 0);
+  await expect(
+    demo.page.locator(".sg-diagram .nodeLabel", {
+      hasText: "LongUnbrokenComponentIdentifier",
+    }),
+  ).toBeVisible();
+  const layout = await demo.page
+    .locator(".sg-diagram .node")
+    .evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const fo = node.querySelector("foreignObject")?.getBoundingClientRect();
+        const div = node
+          .querySelector("foreignObject > div")
+          ?.getBoundingClientRect();
+        return {
+          fitsVertically:
+            fo !== undefined &&
+            div !== undefined &&
+            div.bottom <= fo.bottom + 1,
+          fillsWidth:
+            fo !== undefined && div !== undefined && div.width >= fo.width - 2,
+        };
+      }),
+    );
+  expect(layout).toEqual([
+    { fitsVertically: true, fillsWidth: true },
+    { fitsVertically: true, fillsWidth: true },
+  ]);
+});
+
 test("leaves a diagram's lines out of the numbering", async ({ demo }) => {
   await demo.open("basics");
   await demo.setText(doc, 0);

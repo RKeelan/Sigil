@@ -303,6 +303,11 @@ const styles = EditorView.theme({
     padding: "0.5em 1.4em 0.5em var(--sg-pad)",
     textAlign: "center",
     cursor: "text",
+    // Keep the editor's line-wrapping rules out of Mermaid's HTML labels, which are measured
+    // outside the editor before the SVG is placed here.
+    whiteSpace: "normal",
+    wordBreak: "normal",
+    overflowWrap: "normal",
   },
   ".sg-diagram svg": {
     display: "block",
