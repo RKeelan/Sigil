@@ -1,5 +1,6 @@
 import type { Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { minimapShownClass, minimapWidth } from "./minimap.ts";
 import { INDENT, QUOTE } from "./render/pieces.ts";
 
 export type Palette = "light" | "dark";
@@ -495,6 +496,45 @@ const styles = EditorView.theme({
   ".sg-action:hover, .sg-action-next:hover": {
     backgroundColor: "var(--sg-code-bg)",
   },
+
+  // Minimap docked to the right edge of the editor, to the left of the scrollbar. It is hidden
+  // until the view is wide enough for it, and while shown, the scroller's padding keeps the text
+  // and gutters out from under it.
+  [`&:has(> .${minimapShownClass}) > .cm-scroller`]: {
+    paddingRight: `${minimapWidth}px`,
+  },
+  ".sg-minimap": {
+    display: "none",
+    position: "absolute",
+    top: "0",
+    right: "0",
+    width: `${minimapWidth}px`,
+    boxSizing: "border-box",
+    borderLeft: `1px solid ${rule}`,
+    backgroundColor: "var(--sg-bg)",
+    overflow: "hidden",
+    userSelect: "none",
+    cursor: "pointer",
+    zIndex: "5",
+  },
+  [`.sg-minimap.${minimapShownClass}`]: { display: "block" },
+  ".sg-minimap-canvas": {
+    display: "block",
+    width: "100%",
+    height: "100%",
+  },
+  ".sg-minimap-slider": {
+    position: "absolute",
+    left: "0",
+    right: "0",
+    top: "0",
+    backgroundColor: "var(--sg-fg)",
+    opacity: "0.09",
+    pointerEvents: "none",
+  },
+  ".sg-minimap:hover .sg-minimap-slider": {
+    opacity: "0.16",
+  },
 });
 
 /**
@@ -527,6 +567,10 @@ export function measureTheme(measure: number | null): Extension {
     },
     ".cm-scroller:not(:has(> .cm-gutters-after)) > .cm-content": {
       marginRight: "auto",
+    },
+    // The minimap's width is kept clear on the left too, so that the column stays centred.
+    [`&:has(> .${minimapShownClass}) > .cm-scroller`]: {
+      paddingLeft: `${minimapWidth}px`,
     },
   });
 }

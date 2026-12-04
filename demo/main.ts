@@ -38,6 +38,7 @@ const themeGroup = control<HTMLFieldSetElement>("theme");
 const revealGroup = control<HTMLFieldSetElement>("reveal");
 const viewGroup = control<HTMLFieldSetElement>("view");
 const numbers = control<HTMLInputElement>("numbers");
+const minimapToggle = control<HTMLInputElement>("minimap");
 const changes = control<HTMLInputElement>("changes");
 const unstage = control<HTMLButtonElement>("unstage");
 const nonce = document.querySelector<HTMLScriptElement>("script[nonce]")?.nonce;
@@ -154,6 +155,7 @@ function settings(): Settings {
   return {
     theme: theme(),
     lineNumbers: numbers.checked,
+    minimap: minimapToggle.checked,
     measure: measureSelect.value ? Number(measureSelect.value) : null,
     reveal: reveal(),
     showChanges: changes.checked,
@@ -201,6 +203,7 @@ measureSelect.addEventListener("change", () => editor.setSettings(settings()));
 revealGroup.addEventListener("change", () => editor.setSettings(settings()));
 viewGroup.addEventListener("change", () => editor.setSettings(settings()));
 numbers.addEventListener("change", () => editor.setSettings(settings()));
+minimapToggle.addEventListener("change", () => editor.setSettings(settings()));
 changes.addEventListener("change", () => editor.setSettings(settings()));
 unstage.addEventListener("click", unstageAll);
 window.addEventListener("hashchange", () => load(location.hash.slice(1)));

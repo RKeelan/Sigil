@@ -91,6 +91,7 @@ describe("settings", () => {
     expect(openSigil("text").settings).toEqual({
       theme: "system",
       lineNumbers: true,
+      minimap: true,
       measure: 90,
       reveal: "line",
       showChanges: true,

@@ -26,6 +26,7 @@ The component knows nothing about its host. Its first host is a VS Code extensio
 * The numbers are right-aligned, in the document's font and size, with tabular figures. While the editor has focus, the cursor's line number is in the text's colour and the others are muted.
 * The gutter is at least three digits wide, widens when a line needs another digit, and never narrows when lines are deleted.
 * A margin rule, two 1 px lines 2 px apart, runs the full height of the view beside the numbers and does not scroll with the text.
+* A minimap, a scaled overview of the document with its changes marked, runs down the right edge of the view beside the scroll bar. Clicking or dragging on it scrolls the document. Nothing is laid out under it: while it is shown, its width is kept clear on both sides of the view, so that the column stays centred. It is shown only when the view is wide enough for the column and its gutters with that space clear on both sides, and is hidden otherwise rather than narrowing the column or moving it off centre. Text that fills the view gives up only the minimap's width on the right.
 
 ## Typography
 

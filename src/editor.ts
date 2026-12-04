@@ -30,6 +30,7 @@ import { frontMatterFold, initialCursor } from "./frontmatter.ts";
 import { lineNumbers } from "./gutter.ts";
 import { editingKeys } from "./keys/keymap.ts";
 import { markdownLanguage } from "./markdown/parser.ts";
+import { minimap } from "./minimap.ts";
 import { backgrounds } from "./render/backgrounds.ts";
 import {
   livePreview,
@@ -82,6 +83,8 @@ export interface Settings {
   /** Light, dark, or whichever the host is; see `Sigil.setHostTheme`. */
   theme: Palette | "system";
   lineNumbers: boolean;
+  /** Whether the minimap is shown along the right edge of the editor. */
+  minimap: boolean;
   /**
    * The length of a line of text, in characters of English prose, or null to fill the view. The
    * text is set in a column this wide, centred in the view.
@@ -108,6 +111,7 @@ export type ChangeView = "unstaged" | "staged";
 export const defaultSettings: Settings = {
   theme: "system",
   lineNumbers: true,
+  minimap: true,
   measure: 90,
   reveal: "line",
   showChanges: true,
@@ -172,6 +176,7 @@ export class Sigil {
   private readonly now: () => Date;
   private readonly theme = new Compartment();
   private readonly numbers = new Compartment();
+  private readonly minimapRail = new Compartment();
   private readonly measure = new Compartment();
   private readonly scope = new Compartment();
   private readonly changes = new Compartment();
@@ -472,6 +477,7 @@ export class Sigil {
       bases_,
       this.snippetList.of(this.snippetExtension(view)),
       this.numbers.of(this.current.lineNumbers ? lineNumbers() : []),
+      this.minimapRail.of(this.current.minimap ? minimap() : []),
       this.changes.of(this.changesExtension(view)),
       baseTheme(),
       this.theme.of(paletteTheme(this.palette())),
@@ -497,6 +503,7 @@ export class Sigil {
     return [
       this.theme.reconfigure(paletteTheme(this.palette())),
       this.numbers.reconfigure(this.current.lineNumbers ? lineNumbers() : []),
+      this.minimapRail.reconfigure(this.current.minimap ? minimap() : []),
       this.measure.reconfigure(measureTheme(this.current.measure)),
       this.scope.reconfigure(revealScope.of(this.current.reveal)),
       this.changes.reconfigure(this.changesExtension(view)),
