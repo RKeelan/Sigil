@@ -273,15 +273,22 @@ test("diff mode shows two line-number columns, aligned with their lines, and col
             docLine.getBoundingClientRect().left -
               removedLine.getBoundingClientRect().left,
           ) < 1;
+        // Each number is centred on its line's first row, which for a line of text is the
+        // first box of the text in it.
         const rowsOk = nums.every((num) => {
           const line = document.querySelector<HTMLElement>(
             `.sg-removed .sg-line[data-line="${num.textContent}"]`,
           );
           if (!line) return false;
+          const range = document.createRange();
+          range.selectNodeContents(line);
+          const row = [...range.getClientRects()].find(
+            (box) => box.bottom > box.top,
+          );
+          if (!row) return false;
           const numBox = num.getBoundingClientRect();
-          const lineBox = line.getBoundingClientRect();
           const mid = (numBox.top + numBox.bottom) / 2;
-          return mid >= lineBox.top - 1 && mid <= lineBox.bottom + 1;
+          return Math.abs(mid - (row.top + row.bottom) / 2) < 2;
         });
         return orderOk && leftOk && rowsOk;
       }),
@@ -291,7 +298,59 @@ test("diff mode shows two line-number columns, aligned with their lines, and col
   await expect(demo.page.locator(".sg-base-numbers")).toBeHidden();
   await demo.page.getByRole("checkbox", { name: "Changes" }).check();
   await expect(demo.page.locator(".sg-base-numbers")).toBeVisible();
+  // With an index that is the document, there are no changes.
+  await demo.page.evaluate(() => {
+    window.sigil.editor.setChanges({ index: window.sigil.text });
+  });
+  await expect(demo.page.locator(".sg-base-numbers")).toBeHidden();
+  await demo.page.evaluate((text) => {
+    window.sigil.editor.setChanges({ index: text });
+  }, index);
+  await expect(demo.page.locator(".sg-base-numbers")).toBeVisible();
   await demo.page.getByRole("checkbox", { name: "Line numbers" }).uncheck();
   await expect(demo.page.locator(".sg-base-numbers")).toHaveCount(0);
   await expect(demo.page.locator(".sg-numbers")).toHaveCount(0);
+});
+
+test("a base number is centred beside its line's own number", async ({
+  demo,
+}) => {
+  await demo.open("basics");
+  const wrapped = "A paragraph long enough to wrap. ".repeat(10).trim();
+  const text = `intro\n\n# Heading\n\n${wrapped}\n\nend\n`;
+  await demo.setText(text, 0);
+  await demo.page.evaluate(
+    (index) => {
+      window.sigil.editor.setChanges({ index });
+    },
+    text.replace("intro\n\n", "intro\n\nremoved\n\n"),
+  );
+  await expect(demo.page.locator(".sg-h")).toHaveCount(1);
+  // The heading, line 3, was line 5 in the index, and the wrapped paragraph, line 5, was line 7.
+  const pairs = [
+    ["3", "5"],
+    ["5", "7"],
+  ];
+  await expect
+    .poll(() =>
+      demo.page.evaluate((pairs) => {
+        const middle = (element: Element | undefined | null) => {
+          const box = element?.getBoundingClientRect();
+          return box ? (box.top + box.bottom) / 2 : Number.NaN;
+        };
+        return pairs.map(([line]) => {
+          const number = [
+            ...document.querySelectorAll(".sg-numbers .sg-number"),
+          ].find((mark) => mark.textContent === line);
+          const base = document.querySelector(
+            `.sg-base-numbers .sg-base-number[data-doc-line="${line}"]`,
+          );
+          return {
+            base: base?.textContent,
+            aligned: Math.abs(middle(number) - middle(base)) < 1,
+          };
+        });
+      }, pairs),
+    )
+    .toEqual(pairs.map(([, base]) => ({ base, aligned: true })));
 });

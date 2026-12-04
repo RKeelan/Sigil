@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Text } from "@codemirror/state";
 import {
+  baseLineFor,
   type Block,
   blockKey,
   blocksAfterStaging,
@@ -203,6 +204,65 @@ describe("buildBlocks", () => {
   test("shows no edits in a change that can't show them", () => {
     const blocks = buildBlocks(lines("a cat"), lines("a hat"), () => false);
     expect(summary(blocks)).toEqual(["0-1 removed 0-1 at 0"]);
+  });
+});
+
+describe("baseLineFor", () => {
+  /** The index line number for each line of the document. */
+  const numbers = (index: readonly string[], doc: readonly string[]) => {
+    const blocks = buildBlocks(index, doc);
+    return doc.map((_, i) => baseLineFor(blocks, i + 1));
+  };
+
+  test("numbers nothing in the index for lines put in at the start of the document", () => {
+    expect(numbers(lines("one\ntwo"), lines("zero\none\ntwo"))).toEqual([
+      null,
+      1,
+      2,
+    ]);
+  });
+
+  test("numbers the lines before the first change as they are", () => {
+    expect(
+      numbers(lines("one\ntwo\nthree\nfour"), lines("one\ntwo\n3\nfour")),
+    ).toEqual([1, 2, null, 4]);
+  });
+
+  test("numbers the lines after the last change past the lines it took out", () => {
+    expect(
+      numbers(lines("one\ntwo\nthree\nfour"), lines("one\nthree\nfour")),
+    ).toEqual([1, 3, 4]);
+  });
+
+  test("numbers an edited line as the index line it edits", () => {
+    const index = lines(
+      "one\n\nthe quick brown fox jumps over the lazy dog\nend",
+    );
+    const doc = lines(
+      "one\n\nnew\n\nthe quiet brown fox jumps over the lazy dog\nend",
+    );
+    expect(numbers(index, doc)).toEqual([1, 2, null, null, 3, 4]);
+  });
+
+  test("numbers an empty document's line as the index's last", () => {
+    expect(numbers(lines("one\ntwo\nthree\n"), lines(""))).toEqual([4]);
+    expect(numbers(lines("one\ntwo\nthree"), lines(""))).toEqual([null]);
+  });
+
+  test("numbers every line of a document with many changes", () => {
+    const index = Array.from({ length: 3000 }, (_, i) => `line ${i}`);
+    const doc = index.flatMap((line, i) => {
+      if (i % 7 === 0) return [];
+      return i % 11 === 0 ? [line, `new ${i}`] : [line];
+    });
+    // With no edits, a line put in has no number and every other line has its own.
+    const blocks = buildBlocks(index, doc, () => false);
+    expect(blocks.length).toBeGreaterThan(500);
+    doc.forEach((line, i) => {
+      const number = baseLineFor(blocks, i + 1);
+      if (line.startsWith("new")) expect(number).toBeNull();
+      else expect(index[(number ?? 0) - 1]).toBe(line);
+    });
   });
 });
 

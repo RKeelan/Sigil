@@ -33,13 +33,22 @@ export interface BaseLineNumbers {
 export const baseLineNumbers =
   Facet.define<(state: EditorState) => BaseLineNumbers | null>();
 
-function activeBase(state: EditorState): BaseLineNumbers | null {
+function provideBase(state: EditorState): BaseLineNumbers | null {
   for (const provide of state.facet(baseLineNumbers)) {
     const info = provide(state);
     if (info) return info;
   }
   return null;
 }
+
+/**
+ * The base-document line numbers for the state, asked of the providers once per transaction
+ * rather than once per line the gutter draws.
+ */
+const activeBase = StateField.define<BaseLineNumbers | null>({
+  create: provideBase,
+  update: (_value, tr) => provideBase(tr.state),
+});
 
 class NumberMarker extends GutterMarker {
   constructor(readonly text: string) {
@@ -100,7 +109,6 @@ class RemovedNumbersMarker extends GutterMarker {
       span.className = "sg-removed-number";
       span.textContent = String(num);
     }
-    view.plugin(centre)?.schedule();
     return dom;
   }
 }
@@ -120,11 +128,11 @@ const digits = StateField.define<number>({
  */
 const baseDigits = StateField.define<number>({
   create: (state) => {
-    const base = activeBase(state);
+    const base = state.field(activeBase);
     return base ? Math.max(3, String(base.lines).length) : 0;
   },
   update(value, tr) {
-    const base = activeBase(tr.state);
+    const base = tr.state.field(activeBase);
     if (!base) return 0;
     return Math.max(value, 3, String(base.lines).length);
   },
@@ -257,13 +265,14 @@ const diffNumbersClass = EditorView.editorAttributes.of((view) =>
  */
 export function lineNumbers(): Extension {
   return [
+    activeBase,
     digits,
     baseDigits,
     diffNumbersClass,
     gutter({
       class: "sg-base-numbers",
       lineMarker(view, line) {
-        const base = activeBase(view.state);
+        const base = view.state.field(activeBase);
         if (!base) return null;
         const docLine = view.state.doc.lineAt(line.from).number;
         const baseLine = base.lineNumber(docLine);
@@ -273,11 +282,12 @@ export function lineNumbers(): Extension {
       },
       lineMarkerChange(update) {
         return (
-          activeBase(update.startState)?.key !== activeBase(update.state)?.key
+          update.startState.field(activeBase)?.key !==
+          update.state.field(activeBase)?.key
         );
       },
       widgetMarker(view, widget) {
-        const numbers = activeBase(view.state)?.widgetNumbers(widget);
+        const numbers = view.state.field(activeBase)?.widgetNumbers(widget);
         return numbers?.length ? new RemovedNumbersMarker(numbers) : null;
       },
       initialSpacer: (view) =>

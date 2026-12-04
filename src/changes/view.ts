@@ -29,6 +29,7 @@ import { replacement } from "../replace.ts";
 import { keepLineShown } from "../render/hidden.ts";
 import { measureIn } from "../render/measure.ts";
 import {
+  baseLineFor,
   type Block,
   blockKey,
   blocksAfterStaging,
@@ -103,8 +104,8 @@ class RemovedText extends WidgetType {
 
 /**
  * Lines a change took out, drawn where they were and rendered as the text around them is. Their
- * numbers in the base are shown in the line-number gutter. The key is
- * the change's when the lines are its first row, which carries its button, and null otherwise.
+ * numbers in the base are shown in the line-number gutter. The key is the change's when the lines
+ * are its first row, which carries its button, and null otherwise.
  */
 class RemovedLines extends WidgetType {
   constructor(
@@ -551,25 +552,6 @@ function goToNext(
     effects: EditorView.scrollIntoView(pos, { y: "center" }),
   });
   view.focus();
-}
-
-/**
- * The 1-based line number in the base that corresponds to a 1-based line in the document, or null
- * when the document line was added.
- */
-function baseLineFor(blocks: readonly Block[], docLine: number): number | null {
-  const target = docLine - 1;
-  let delta = 0;
-  for (const block of blocks) {
-    const { hunk } = block;
-    if (target < hunk.fromB) return target + delta + 1;
-    if (target < hunk.toB) {
-      const edit = block.edits.find((item) => item.b === target);
-      return edit ? edit.a + 1 : null;
-    }
-    delta = hunk.toA - hunk.toB;
-  }
-  return target + delta + 1;
 }
 
 /** Whether a change touches the front matter, which then has to be in view. */

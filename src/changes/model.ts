@@ -313,6 +313,33 @@ export function blockKey(block: Block): string {
 }
 
 /**
+ * The 1-based line number in the index that corresponds to a 1-based line in the document, or
+ * null when the document line was put in. The blocks are in document order, so the block that
+ * decides it, the last that starts at or before the line, is found by binary search.
+ */
+export function baseLineFor(
+  blocks: readonly Block[],
+  docLine: number,
+): number | null {
+  const target = docLine - 1;
+  let low = 0;
+  let high = blocks.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if ((blocks[mid] as Block).hunk.fromB <= target) low = mid + 1;
+    else high = mid;
+  }
+  const block = blocks[low - 1];
+  if (!block) return target + 1;
+  const { hunk, edits } = block;
+  if (target < hunk.toB) {
+    const edit = edits.find((item) => item.b === target);
+    return edit ? edit.a + 1 : null;
+  }
+  return target + hunk.toA - hunk.toB + 1;
+}
+
+/**
  * Works out the changes to show in a document, given the text of the index. A change for which
  * `canEdit` is false, given a hunk that both takes lines out and puts them in, is shown as lines
  * taken out and lines put in, with no line shown as an edit.
