@@ -135,9 +135,9 @@ const styles = EditorView.theme({
     backgroundColor: "var(--sg-selection)",
   },
 
-  // The backgrounds of code blocks, code spans, notes and changes, drawn in a layer below the
-  // selection (see render/backgrounds.ts). Additions are green and removals red. Only unstaged changes are
-  // shown; a staged change looks like the text around it.
+  // The backgrounds of code blocks, code spans, notes, search matches and changes, drawn in a layer
+  // below the selection (see render/backgrounds.ts). Additions are green and removals red, in either
+  // view of the changes.
   ".sg-bg-code": { backgroundColor: "var(--sg-code-bg)" },
   ".sg-bg-code-span": { borderRadius: "3px" },
   ".sg-bg-note": { backgroundColor: "var(--sg-note)" },
