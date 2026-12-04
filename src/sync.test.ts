@@ -272,3 +272,89 @@ describe("the host", () => {
     expect(fake.editor.confirmEdit(1)).toBe(false);
   });
 });
+
+describe("a lone carriage return that meets a line feed", () => {
+  /** A text's lines, as a host that reads `\r\n`, `\r` and `\n` as line breaks splits it. */
+  const lines = (text: string) => text.split(/\r\n?|\n/);
+
+  test("is written with the line ending when the user's edit brings them together", () => {
+    const fake = open("x\na\rb\nc");
+    type(fake.editor, 4, "", 5);
+    fake.settle();
+    expect(fake.text).toBe("x\na\n\nc");
+    expect(fake.editor.text).toBe(fake.text);
+    // A later edit after the breaks lands where it should.
+    type(fake.editor, 5, "!");
+    fake.settle();
+    expect(fake.text).toBe("x\na\n\n!c");
+    expect(fake.editor.text).toBe(fake.text);
+  });
+
+  test("is written with the line ending when an edit rebased on a change from outside brings them together", () => {
+    const fake = open("a\rbc\nd");
+    // The user deletes the "b" while the host deletes the "c".
+    type(fake.editor, 2, "", 3);
+    fake.change(3, 4, "");
+    fake.settle();
+    expect(fake.text).toBe("a\n\nd");
+    expect(fake.editor.text).toBe(fake.text);
+  });
+
+  test.each([
+    ["deletes the text between them", "x\na\rb\nc", 4, 5, ""],
+    ["types a line feed after it", "x\na\rb", 4, 4, "\n"],
+    ["types a lone carriage return before a line feed", "a\nb", 1, 1, "x\r"],
+    [
+      "types between the two halves of a Windows line break",
+      "a\r\nb",
+      2,
+      2,
+      "x",
+    ],
+  ])(
+    "is read as the host reads it when the host %s",
+    (_how, source, from, to, insert) => {
+      const fake = open(source);
+      fake.change(from, to, insert);
+      fake.settle();
+      expect(fake.editor.text).toBe(fake.text);
+      expect(fake.editor.view.state.doc.toJSON()).toEqual(lines(fake.text));
+      type(fake.editor, fake.editor.view.state.doc.length, "!");
+      fake.settle();
+      expect(fake.editor.text).toBe(fake.text);
+      expect(fake.text.endsWith("!")).toBe(true);
+    },
+  );
+
+  test.each([1, 2, 3, 5, 7, 11, 13, 17])(
+    "leaves the host's text with the editor's lines through random crossed edits (seed %d)",
+    (start) => {
+      const next = seeded(start);
+      const random = (n: number) => next() % n;
+      const fake = open("a\rb\r\nc\nd\re\n\rf");
+      for (let step = 0; step < 300; step++) {
+        const choice = random(4);
+        if (choice === 0) {
+          const length = fake.editor.view.state.doc.length;
+          const from = random(length + 1);
+          const to = Math.min(length, from + random(3));
+          type(fake.editor, from, ["x", "\n", ""][random(3)] ?? "", to);
+        } else if (choice === 1) {
+          const from = random(fake.text.length + 1);
+          const to = Math.min(fake.text.length, from + random(3));
+          fake.change(from, to, ["Y", "", "\r", "\n", "\r\n"][random(5)] ?? "");
+        } else if (choice === 2) {
+          fake.receive();
+        } else {
+          fake.send();
+        }
+        expect(lines(fake.editor.text)).toEqual(
+          fake.editor.view.state.doc.toJSON(),
+        );
+      }
+      fake.settle();
+      expect(fake.editor.text).toBe(fake.text);
+      expect(lines(fake.text)).toEqual(fake.editor.view.state.doc.toJSON());
+    },
+  );
+});

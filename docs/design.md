@@ -101,6 +101,7 @@ The host owns the document, and the editor's text is a copy of it. Edits and out
 * The host sends an outside change as the change it made, with its version, rather than as the whole text. The editor fits it in around its unconfirmed edits, the way CodeMirror's collaborative editing does, and sends those edits again with the new version. Where both put text at the same place, the outside change's comes first.
 * An outside change moves the undo history along with the text, so undo still undoes the user's own edits where they now are.
 * A host that falls out of step, or can't say what changed, sends the whole text with its version. The editor takes it as it is, and drops the edits the host hasn't confirmed.
+* The editor counts every line break as one character, and keeps how each is written, as `\n`, `\r\n` or a lone `\r`, so that the host's text keeps them as they were. A break the user types is written with the text's commoner line ending. The exception is a lone `\r` that an edit brings directly before a break written `\n`: the host would read the two as one `\r\n` break, and its text would have a line fewer than the editor's, so the edit also rewrites the `\r` with the line ending. Rewriting the `\r` keeps the editor's lines as the user left them, where joining the two breaks would take out a line the user didn't delete. Where a change from outside brings a `\r` and a `\n` together, or cuts into a `\r\n`, the editor's lines follow the host's text. The index that staging hands the host is written the same way.
 
 ## Changes and staging
 

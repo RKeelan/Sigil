@@ -19,10 +19,12 @@ import {
 import {
   type Break,
   joinLines,
+  keepApart,
   mapOdd,
   offsetIn,
   positionIn,
   splitLines,
+  wholeBreaks,
 } from "./eol.ts";
 import { frontMatterFold, initialCursor } from "./frontmatter.ts";
 import { lineNumbers } from "./gutter.ts";
@@ -158,7 +160,6 @@ export class Sigil {
   readonly view: EditorView;
   private current: Settings;
   private hostTheme: Palette | null;
-  private eol: string;
   private readonly sync: Sync;
   private texts: Texts | null = null;
   /**
@@ -191,9 +192,7 @@ export class Sigil {
     this.scheme = window?.matchMedia?.("(prefers-color-scheme: dark)") ?? null;
     this.scheme?.addEventListener("change", this.onScheme);
 
-    const { text, eol, odd } = splitLines(options.text ?? "");
-    this.eol = eol;
-    this.sync = new Sync(text, options.version ?? 0, odd);
+    this.sync = new Sync(splitLines(options.text ?? ""), options.version ?? 0);
     const { checkSpelling } = this.host;
     if (checkSpelling) {
       const spelling = spellCheck({
@@ -215,7 +214,7 @@ export class Sigil {
 
   /** The document's text, with the line endings it was given with. */
   get text(): string {
-    return joinLines(this.workingState.doc, this.eol, this.sync.editorOdd);
+    return joinLines(this.workingState.doc, this.sync.eol, this.sync.editorOdd);
   }
 
   /** The version of the host's text that the editor knows of. */
@@ -235,12 +234,11 @@ export class Sigil {
    * calls `applyEdit` instead, which keeps the user's unconfirmed edits.
    */
   setText(source: string, version = this.sync.version) {
-    const { text, eol, odd } = splitLines(source);
-    this.eol = eol;
-    this.sync.reset(text, version, odd);
+    const lines = splitLines(source);
+    this.sync.reset(lines, version);
     const changes = replacement(
       this.workingState.doc.toString(),
-      text.toString(),
+      lines.text.toString(),
     );
     if (!changes) return;
     this.updateWorking({
@@ -260,11 +258,15 @@ export class Sigil {
    * editor's; the host then calls `setText` to start again from its text.
    */
   applyEdit(changes: readonly TextChange[], version: number): boolean {
-    const { doc, odd } = this.sync;
-    const specs = changes.map((change) => ({
-      from: positionIn(doc, change.from, this.eol, odd),
-      to: positionIn(doc, change.to, this.eol, odd),
-      insert: splitLines(change.insert, this.eol),
+    const { doc, eol, odd } = this.sync;
+    // Each change is widened to whole line breaks, so that its text splits into lines as the
+    // host's does where the change cuts into a `"\r\n"` break or brings a `"\r"` and a `"\n"`
+    // together.
+    const whole = wholeBreaks(joinLines(doc, eol, odd), changes);
+    const specs = whole.map((change) => ({
+      from: positionIn(doc, change.from, eol, odd),
+      to: positionIn(doc, change.to, eol, odd),
+      insert: splitLines(change.insert, eol),
     }));
     const outside = ChangeSet.of(
       specs.map(({ from, to, insert }) => ({ from, to, insert: insert.text })),
@@ -437,13 +439,16 @@ export class Sigil {
 
   /**
    * Takes the index's new lines, staged or unstaged, made from the old by `changes`, and passes
-   * the new text to the host. Each line break kept from the old index is written as it was.
+   * the new text to the host. Each line break kept from the old index is written as it was,
+   * except a lone `"\r"` that the changes bring directly before a `"\n"` (see `keepApart`).
    */
   private indexChanged(lines: Text, changes: ChangeSet) {
     const { texts } = this;
     if (!texts) return;
+    const { index, indexEol, indexOdd } = texts;
+    const kept = keepApart(changes, index, indexEol, indexOdd);
     texts.index = lines;
-    texts.indexOdd = mapOdd(texts.indexOdd, changes);
+    texts.indexOdd = mapOdd(indexOdd, kept);
     this.host.setIndex?.(joinLines(lines, texts.indexEol, texts.indexOdd));
   }
 
@@ -533,12 +538,13 @@ export class Sigil {
   }
 
   private send({ changes: set, doc, odd, version }: Unconfirmed) {
+    const { eol } = this.sync;
     const changes: TextChange[] = [];
     set.iterChanges((from, to, _fromB, _toB, inserted) => {
       changes.push({
-        from: offsetIn(doc, from, this.eol, odd),
-        to: offsetIn(doc, to, this.eol, odd),
-        insert: joinLines(inserted, this.eol),
+        from: offsetIn(doc, from, eol, odd),
+        to: offsetIn(doc, to, eol, odd),
+        insert: joinLines(inserted, eol),
       });
     });
     this.host.edit?.(changes, version);

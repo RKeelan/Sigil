@@ -1,4 +1,5 @@
-import { type ChangeDesc, Text } from "@codemirror/state";
+import { type ChangeDesc, ChangeSet, Text } from "@codemirror/state";
+import type { TextChange } from "./editor.ts";
 
 /** A line break written other than with a text's line ending, at its place in the editor's text. */
 export interface Break {
@@ -115,6 +116,83 @@ export function positionIn(
   }
   const line = text.line(low);
   return Math.min(line.from + offset - start(low), line.to);
+}
+
+/**
+ * `changes` to `doc`, made also to write with the line ending each lone `"\r"` break they would
+ * leave directly before a break written `"\n"`. Written as they were, the two would read as one
+ * `"\r\n"` break, and the text would have a line fewer than the editor's. Such a `"\r"` is
+ * rewritten in place, as a change that replaces the break with itself, so that the host is sent
+ * the new break with the edit and `mapOdd` drops it from the breaks written otherwise. Where the
+ * line ending is `"\n"`, a lone `"\r"` directly before a rewritten break is rewritten too.
+ */
+export function keepApart(
+  changes: ChangeSet,
+  doc: Text,
+  eol: string,
+  odd: readonly Break[],
+): ChangeSet {
+  if (changes.empty || !odd.some(({ br }) => br === "\r")) return changes;
+  const after = changes.apply(doc);
+  const mapped = mapOdd(odd, changes);
+  const written = new Map(mapped.map(({ at, br }) => [at, br]));
+  const rewrites: { from: number; to: number; insert: string }[] = [];
+  for (let n = mapped.length - 1; n >= 0; n--) {
+    const { at, br } = mapped[n] as Break;
+    const next = at + 1;
+    if (
+      br === "\r" &&
+      after.sliceString(next, next + 1) === "\n" &&
+      (written.get(next) ?? eol) === "\n"
+    ) {
+      written.delete(at);
+      rewrites.unshift({ from: at, to: next, insert: "\n" });
+    }
+  }
+  if (rewrites.length === 0) return changes;
+  return changes.compose(ChangeSet.of(rewrites, after.length));
+}
+
+/**
+ * Non-overlapping `changes` to `source`, made so that no line break crosses the end of one,
+ * before or after it is made: where a `"\r"` and a `"\n"` meet at an end, so that they are or
+ * become one `"\r\n"` break, the change takes in the one outside it. Each change's text then
+ * splits into lines as it does in the whole string. Changes that touch are joined.
+ */
+export function wholeBreaks(
+  source: string,
+  changes: readonly TextChange[],
+): TextChange[] {
+  const joined: TextChange[] = [];
+  for (const change of [...changes].sort((a, b) => a.from - b.from)) {
+    const last = joined[joined.length - 1];
+    if (last && last.to === change.from) {
+      last.to = change.to;
+      last.insert += change.insert;
+    } else {
+      joined.push({ ...change });
+    }
+  }
+  // Changes left apart have text between them. One character between two changes can't be
+  // taken into both, which would need it to be the `"\n"` after the first and the `"\r"` before
+  // the second.
+  return joined.map(({ from, to, insert }) => {
+    const first = insert ? insert[0] : source[to];
+    const last = insert ? insert[insert.length - 1] : source[from - 1];
+    const start =
+      source[from - 1] === "\r" && (source[from] === "\n" || first === "\n")
+        ? from - 1
+        : from;
+    const end =
+      source[to] === "\n" && (source[to - 1] === "\r" || last === "\r")
+        ? to + 1
+        : to;
+    return {
+      from: start,
+      to: end,
+      insert: source.slice(start, from) + insert + source.slice(to, end),
+    };
+  });
 }
 
 /**

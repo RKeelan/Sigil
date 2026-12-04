@@ -254,3 +254,63 @@ test("the spelling is checked again when asked", async () => {
   await tick();
   expect(checks).toBe(2);
 });
+
+describe("a lone carriage return that meets a line feed", () => {
+  /** A text's lines, as a host that reads `\r\n`, `\r` and `\n` as line breaks splits it. */
+  const lines = (text: string) => text.split(/\r\n?|\n/);
+
+  test.each([
+    ["deleting the text between them", "x\na\rb\nc", 4, 5, "", "x\na\n\nc"],
+    ["typing a line break after it", "x\na\rb", 4, 4, "\n", "x\na\n\nb"],
+    [
+      "deleting the text between it and a line feed in a Windows text",
+      "x\r\ny\r\nz\r\na\rb\nc",
+      8,
+      9,
+      "",
+      "x\r\ny\r\nz\r\na\r\n\nc",
+    ],
+    [
+      "deleting the text after a run of them",
+      "x\na\r\rb\nc",
+      5,
+      6,
+      "",
+      "x\na\n\n\nc",
+    ],
+  ])(
+    "is written with the line ending after %s",
+    (_how, source, from, to, insert, expected) => {
+      const edits: TextChange[][] = [];
+      const sigil = openSigil(source, {
+        host: { edit: (changes) => edits.push([...changes]) },
+      });
+      type(sigil, from, insert, to);
+      expect(sigil.text).toBe(expected);
+      expect(lines(sigil.text)).toEqual(sigil.view.state.doc.toJSON());
+      // The host's text, with the edit applied, is the editor's.
+      let host = source;
+      for (const change of [...(edits[0] ?? [])].reverse())
+        host =
+          host.slice(0, change.from) + change.insert + host.slice(change.to);
+      expect(host).toBe(expected);
+    },
+  );
+
+  test("is written with the line ending for a host that isn't sent edits", () => {
+    const sigil = openSigil("x\na\rb\nc");
+    type(sigil, 4, "", 5);
+    expect(sigil.text).toBe("x\na\n\nc");
+  });
+
+  test("is written with the line ending in the index staging hands the host", () => {
+    const indexes: string[] = [];
+    const sigil = openSigil("a\n\nc\n", {
+      host: { setIndex: (value) => indexes.push(value) },
+    });
+    sigil.setChanges({ index: "a\rb\n\nc\n" });
+    const [block] = shownChanges(sigil.view.state);
+    if (block) applyChange(sigil.view, blockKey(block));
+    expect(indexes).toEqual(["a\n\nc\n"]);
+  });
+});

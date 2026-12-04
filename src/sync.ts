@@ -1,5 +1,5 @@
 import type { ChangeSet, Text } from "@codemirror/state";
-import { type Break, mapOdd } from "./eol.ts";
+import { type Break, keepApart, type Lines, mapOdd } from "./eol.ts";
 
 /** An edit the host has yet to confirm, as it is sent. */
 export interface Unconfirmed {
@@ -10,6 +10,14 @@ export interface Unconfirmed {
   odd: readonly Break[];
   /** The version of the host's text that the editor knew of when it made the edit. */
   version: number;
+}
+
+/** An edit the host has yet to confirm. */
+interface Pending {
+  /** The edit as the user made it. */
+  edit: ChangeSet;
+  /** The edit as it is sent, which may also rewrite line breaks that it brings together. */
+  sent: ChangeSet;
 }
 
 /**
@@ -25,7 +33,9 @@ export interface Unconfirmed {
  * with the new version.
  *
  * Beside each text are its line breaks written other than with the line ending, which move with
- * every change to it.
+ * every change to it. An edit that would leave a lone `"\r"` break directly before a `"\n"` one
+ * also rewrites the `"\r"` with the line ending (see `keepApart`), so that the host's text has
+ * the editor's lines.
  */
 export class Sync {
   private synced: Text;
@@ -33,37 +43,41 @@ export class Sync {
   /** The text with every unconfirmed edit applied, which is the editor's text. */
   private latest: Text;
   private latestOdd: readonly Break[];
-  private pending: ChangeSet[] = [];
+  private pending: Pending[] = [];
+  /** The line ending of the host's text. */
+  eol: string;
 
   constructor(
-    doc: Text,
+    { text, eol, odd }: Lines,
     /** The version of the host's text that the editor knows of. */
     public version: number,
-    odd: readonly Break[] = [],
   ) {
-    this.synced = doc;
-    this.latest = doc;
+    this.synced = text;
+    this.latest = text;
+    this.eol = eol;
     this.syncedOdd = odd;
     this.latestOdd = odd;
   }
 
   /** Records an edit the user made, which the host is sent, and returns it as sent. */
-  local(changes: ChangeSet): Unconfirmed {
+  local(edit: ChangeSet): Unconfirmed {
     const doc = this.latest;
     const odd = this.latestOdd;
-    this.latest = changes.apply(doc);
-    this.latestOdd = mapOdd(odd, changes);
-    this.pending.push(changes);
-    return { changes, doc, odd, version: this.version };
+    const sent = keepApart(edit, doc, this.eol, odd);
+    this.latest = edit.apply(doc);
+    this.latestOdd = mapOdd(odd, sent);
+    this.pending.push({ edit, sent });
+    return { changes: sent, doc, odd, version: this.version };
   }
 
   /**
    * Records an edit the user made for a host that isn't sent edits. Such a host's text is taken
    * to be the editor's, so the edit needs no confirmation.
    */
-  unsent(changes: ChangeSet) {
-    this.synced = changes.apply(this.synced);
-    this.syncedOdd = mapOdd(this.syncedOdd, changes);
+  unsent(edit: ChangeSet) {
+    const sent = keepApart(edit, this.synced, this.eol, this.syncedOdd);
+    this.synced = edit.apply(this.synced);
+    this.syncedOdd = mapOdd(this.syncedOdd, sent);
     this.latest = this.synced;
     this.latestOdd = this.syncedOdd;
   }
@@ -75,8 +89,8 @@ export class Sync {
   confirm(version: number): boolean {
     const first = this.pending[0];
     if (!first || version !== this.version + 1) return false;
-    this.synced = first.apply(this.synced);
-    this.syncedOdd = mapOdd(this.syncedOdd, first);
+    this.synced = first.edit.apply(this.synced);
+    this.syncedOdd = mapOdd(this.syncedOdd, first.sent);
     this.pending.shift();
     this.version = version;
     return true;
@@ -112,7 +126,9 @@ export class Sync {
     if (version !== this.version + 1) return null;
     let outside = changes;
     const rebased: ChangeSet[] = [];
-    for (const edit of this.pending) {
+    // The host ignores the edits still pending, so they are rebased as the user made them, and
+    // the line breaks they bring together in the new text are found again as they are resent.
+    for (const { edit } of this.pending) {
       // Text inserted at the same place by both goes in the host's order: outside first.
       const moved = edit.map(outside);
       outside = outside.map(edit, true);
@@ -133,9 +149,10 @@ export class Sync {
   }
 
   /** Starts again from the host's text at `version`, dropping the edits it hasn't confirmed. */
-  reset(doc: Text, version: number, odd: readonly Break[] = []) {
-    this.synced = doc;
-    this.latest = doc;
+  reset({ text, eol, odd }: Lines, version: number) {
+    this.synced = text;
+    this.latest = text;
+    this.eol = eol;
     this.syncedOdd = odd;
     this.latestOdd = odd;
     this.pending = [];

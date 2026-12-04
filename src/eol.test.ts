@@ -1,6 +1,14 @@
 import { expect, test } from "bun:test";
 import { ChangeSet } from "@codemirror/state";
-import { joinLines, mapOdd, offsetIn, positionIn, splitLines } from "./eol.ts";
+import {
+  joinLines,
+  keepApart,
+  mapOdd,
+  offsetIn,
+  positionIn,
+  splitLines,
+  wholeBreaks,
+} from "./eol.ts";
 
 test("a text is split into lines and its line ending kept", () => {
   const unix = splitLines("a\nb\n");
@@ -74,4 +82,98 @@ test("breaks written otherwise move with the text, and go when it is deleted", (
   // Text typed at the end of a line goes before its break.
   const atEnd = ChangeSet.of({ from: 1, insert: "!" }, text.length);
   expect(mapOdd(odd, atEnd).map(({ at }) => at)).toEqual([2, 6]);
+});
+
+test.each([
+  ["a line feed written with the line ending", "a\rb\nc", "\n", "a\n\nc"],
+  [
+    "a line feed written otherwise",
+    "x\r\ny\r\nz\r\na\rb\nc",
+    "\r\n",
+    "x\r\ny\r\nz\r\na\r\n\nc",
+  ],
+  ["a run of them", "a\r\rb\nc", "\n", "a\n\n\nc"],
+])(
+  "a lone carriage return an edit brings directly before %s is written with the line ending",
+  (_what, source, eol, expected) => {
+    const lines = splitLines(source);
+    expect(lines.eol).toBe(eol);
+    const b = lines.text.toString().indexOf("b");
+    const changes = ChangeSet.of({ from: b, to: b + 1 }, lines.text.length);
+    const kept = keepApart(changes, lines.text, lines.eol, lines.odd);
+    const text = kept.apply(lines.text);
+    expect(text.toString()).toBe(changes.apply(lines.text).toString());
+    expect(joinLines(text, lines.eol, mapOdd(lines.odd, kept))).toBe(expected);
+  },
+);
+
+test("an edit that brings no lone carriage return before a line feed is left as it is", () => {
+  const { text, eol, odd } = splitLines("a\rb\r\nc\nd");
+  const changes = ChangeSet.of({ from: 2, to: 3 }, text.length);
+  expect(keepApart(changes, text, eol, odd)).toBe(changes);
+});
+
+test.each([
+  [
+    "deletes the text between a \\r and a \\n",
+    "a\rb\nc",
+    2,
+    3,
+    "",
+    { from: 1, to: 4, insert: "\r\n" },
+  ],
+  [
+    "puts a \\n after a \\r",
+    "a\rb",
+    2,
+    2,
+    "\n",
+    { from: 1, to: 2, insert: "\r\n" },
+  ],
+  [
+    "puts a \\r before a \\n",
+    "a\nb",
+    1,
+    1,
+    "x\r",
+    { from: 1, to: 2, insert: "x\r\n" },
+  ],
+  [
+    "cuts into a \\r\\n",
+    "a\r\nb",
+    2,
+    2,
+    "x",
+    { from: 1, to: 3, insert: "\rx\n" },
+  ],
+  [
+    "deletes the \\r of a \\r\\n",
+    "a\r\nb",
+    1,
+    2,
+    "",
+    { from: 1, to: 3, insert: "\n" },
+  ],
+  [
+    "leaves the breaks whole",
+    "a\r\nb",
+    3,
+    4,
+    "c",
+    { from: 3, to: 4, insert: "c" },
+  ],
+])(
+  "a change that %s is widened to whole line breaks",
+  (_what, source, from, to, insert, expected) => {
+    expect(wholeBreaks(source, [{ from, to, insert }])).toEqual([expected]);
+  },
+);
+
+test("changes that touch are joined before they are widened", () => {
+  expect(
+    wholeBreaks("a\rbc\nd", [
+      { from: 3, to: 4, insert: "" },
+      { from: 2, to: 3, insert: "" },
+    ]),
+  ).toEqual([{ from: 1, to: 5, insert: "\r\n" }]);
 });
