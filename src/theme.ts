@@ -160,17 +160,32 @@ const styles = EditorView.theme({
     backgroundPosition: "right top",
     backgroundRepeat: "no-repeat",
   },
+  ".cm-gutter.sg-base-numbers": {
+    display: "none !important",
+    fontVariantNumeric: "tabular-nums lining-nums",
+  },
+  "&.sg-diff-numbers .cm-gutter.sg-base-numbers": {
+    display: "flex !important",
+  },
   ".sg-numbers": { fontVariantNumeric: "tabular-nums lining-nums" },
   // A number is moved to the middle of its line's first row, without moving anything else.
-  ".sg-number": { position: "relative" },
+  ".sg-number, .sg-base-number": { position: "relative" },
+  ".sg-base-numbers .cm-gutterElement": {
+    padding: "0 0.35em 0 0.9em",
+    textAlign: "right",
+    boxSizing: "border-box",
+    minWidth: "100%",
+  },
   ".sg-numbers .cm-gutterElement": {
     padding: "0 0.75em 0 0.9em",
     textAlign: "right",
     boxSizing: "border-box",
     minWidth: "100%",
   },
+  "&.sg-diff-numbers .sg-numbers .cm-gutterElement": { paddingLeft: "0.45em" },
   ".cm-activeLineGutter": { backgroundColor: "transparent" },
-  "&.cm-focused .sg-numbers .cm-activeLineGutter": { color: "var(--sg-fg)" },
+  "&.cm-focused .sg-numbers .cm-activeLineGutter, &.cm-focused .sg-base-numbers .cm-activeLineGutter":
+    { color: "var(--sg-fg)" },
 
   // Inline formatting.
   ".sg-syntax": { color: "var(--sg-faint)" },
@@ -448,19 +463,8 @@ const styles = EditorView.theme({
   ".sg-removed ::selection, .sg-removed::selection": {
     backgroundColor: "transparent",
   },
-  ".sg-removed-row": { display: "flex" },
-  ".sg-removed-row .sg-line": { flex: "1", minWidth: "0" },
-  ".sg-removed-number": {
-    flex: "none",
-    boxSizing: "border-box",
-    minWidth: "3em",
-    paddingLeft: "var(--sg-pad)",
-    textAlign: "right",
-    color: "var(--sg-muted)",
-    fontVariantNumeric: "tabular-nums lining-nums",
-    userSelect: "none",
-  },
-  ".sg-removed-number::before": { content: '"−"' },
+  ".sg-removed-numbers": { display: "block" },
+  ".sg-removed-number": { display: "block", position: "relative" },
   ".sg-numbers .sg-gutter-added, .sg-numbers .sg-gutter-removed": {
     backgroundSize: "3px 100%",
     backgroundPosition: "right top",

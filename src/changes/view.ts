@@ -21,6 +21,7 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import { keepFrontMatterOpen } from "../frontmatter.ts";
+import { baseLineNumbers } from "../gutter.ts";
 import { frontMatterEnd, loadGrammars, parseText } from "../markdown/parser.ts";
 import { renderLines } from "../render/dom.ts";
 import { replacement } from "../replace.ts";
@@ -98,8 +99,8 @@ class RemovedText extends WidgetType {
 }
 
 /**
- * Lines a change took out, drawn where they were and rendered as the text around them is. They
- * have no line numbers in the document, so each row carries its number in the index. The key is
+ * Lines a change took out, drawn where they were and rendered as the text around them is. Their
+ * numbers in the base are shown in the line-number gutter. The key is
  * the change's when the lines are its first row, which carries its button, and null otherwise.
  */
 class RemovedLines extends WidgetType {
@@ -133,17 +134,10 @@ class RemovedLines extends WidgetType {
         measure: measureIn(view),
       };
       const lines = renderLines(src, this.from + 1, this.to, [], doc);
-      dom.replaceChildren(
-        ...lines.map((line, i) => {
-          const row = doc.createElement("div");
-          row.className = "sg-removed-row";
-          const number = row.appendChild(doc.createElement("span"));
-          number.className = "sg-removed-number";
-          number.textContent = String(this.from + 1 + i);
-          row.appendChild(line);
-          return row;
-        }),
-      );
+      lines.forEach((line, index) => {
+        line.dataset.line = String(this.from + 1 + index);
+      });
+      dom.replaceChildren(...lines);
     };
     draw();
     // Code in a language whose grammar is still loading is drawn plain, and again once it loads.
@@ -529,6 +523,25 @@ export function applyChange(view: EditorView, key: string, next = false) {
   act(view, key, next);
 }
 
+/**
+ * The 1-based line number in the base that corresponds to a 1-based line in the document, or null
+ * when the document line was added.
+ */
+function baseLineFor(blocks: readonly Block[], docLine: number): number | null {
+  const target = docLine - 1;
+  let delta = 0;
+  for (const block of blocks) {
+    const { hunk } = block;
+    if (target < hunk.fromB) return target + delta + 1;
+    if (target < hunk.toB) {
+      const edit = block.edits.find((item) => item.b === target);
+      return edit ? edit.a + 1 : null;
+    }
+    delta = hunk.toA - hunk.toB;
+  }
+  return target + delta + 1;
+}
+
 /** Whether a change touches the front matter, which then has to be in view. */
 function touchesFrontMatter(state: EditorState): boolean {
   const end = frontMatterEnd(state.doc);
@@ -571,6 +584,23 @@ export function changesView(
     gutterWidgetClass.of((_view, widget) =>
       widget instanceof RemovedLines ? removedGutterClass : null,
     ),
+    baseLineNumbers.of((state) => {
+      const base = state.field(bases);
+      const blocks = shownChanges(state);
+      if (!base || blocks.length === 0) return null;
+      return {
+        key: blocks,
+        lines: base.index.lines,
+        lineNumber: (docLine) => baseLineFor(blocks, docLine),
+        widgetNumbers: (widget) =>
+          widget instanceof RemovedLines
+            ? Array.from(
+                { length: widget.to - widget.from },
+                (_, index) => widget.from + 1 + index,
+              )
+            : null,
+      };
+    }),
     gutter({
       class: "sg-actions",
       side: "after",

@@ -22,9 +22,12 @@ test("unstaged changes are shown with a Stage button, and staged ones as plain t
   await expect(stage).toHaveCount(4);
   // An edit within a line is shown in the line: the old word struck out, the new one marked.
   await expect(demo.page.locator(".sg-deleted")).toHaveText("quie");
-  // Lines taken out are drawn where they were, numbered as they were in the index.
+  // Lines taken out are drawn where they were, numbered as they were in the index in the gutter.
   const gone = demo.page.locator(".sg-removed", { hasText: "deleted since" });
-  await expect(gone.locator(".sg-removed-number")).toHaveText("17");
+  await expect(gone).toBeVisible();
+  await expect(
+    demo.page.locator(".sg-base-numbers .sg-removed-number", { hasText: "17" }),
+  ).toBeVisible();
   // The staged changes, an edited word, an added item and a removed paragraph, aren't marked.
   await expect(demo.line("four years")).not.toHaveClass(/sg-edited|sg-added/);
   await expect(demo.line("candles")).not.toHaveClass(/sg-edited|sg-added/);
@@ -129,7 +132,10 @@ test("typing shows up as an unstaged change", async ({ demo }) => {
   // A line that is mostly rewritten is shown as the old line taken out and the new one put in.
   await demo.cursorAfter("two");
   await demo.page.keyboard.type(" hundred and six");
-  await expect(demo.page.locator(".sg-removed")).toHaveText("3two");
+  await expect(demo.page.locator(".sg-removed")).toHaveText("two");
+  await expect(
+    demo.page.locator(".sg-base-numbers .sg-removed-number"),
+  ).toHaveText("3");
   await expect(demo.page.locator(".sg-added")).toHaveText(
     "two hundred and six",
   );
@@ -248,4 +254,69 @@ test("a file that isn't in the index can be staged a line at a time", async ({
   await demo.page.getByRole("radio", { name: "Staged", exact: true }).check();
   await expect(demo.page.locator(".sg-action")).toHaveCount(1);
   await expect(demo.line("Lines staged move")).toHaveClass(/sg-added/);
+});
+
+test("diff mode shows two line-number columns, aligned with their lines, and collapses to one when off or clean", async ({
+  demo,
+}) => {
+  await demo.open("basics");
+  await expect(demo.page.locator(".sg-base-numbers")).toBeHidden();
+  const wrapped =
+    "A removed paragraph long enough to wrap onto more than one visual line in the editor column, so that the line after it starts further down.";
+  const index = `intro\n\n${wrapped}\n\nsecond removed line\n\nend\n`;
+  await demo.setText("intro\n\nend\n");
+  await demo.page.evaluate((text) => {
+    window.sigil.editor.setChanges({ index: text });
+  }, index);
+  await expect(demo.page.locator(".sg-base-numbers")).toBeVisible();
+  const numbers = demo.page.locator(".sg-base-numbers .sg-removed-number");
+  await expect(numbers).toHaveText(["3", "4", "5", "6"]);
+  await expect
+    .poll(() =>
+      demo.page.evaluate(() => {
+        const nums = [
+          ...document.querySelectorAll<HTMLElement>(
+            ".sg-base-numbers .sg-removed-number",
+          ),
+        ];
+        const baseGutter =
+          document.querySelector<HTMLElement>(".sg-base-numbers");
+        const docGutter = document.querySelector<HTMLElement>(".sg-numbers");
+        const docLine = document.querySelector<HTMLElement>(".cm-line");
+        const removedLine = document.querySelector<HTMLElement>(
+          ".sg-removed .sg-line",
+        );
+        const orderOk =
+          !!baseGutter &&
+          !!docGutter &&
+          baseGutter.getBoundingClientRect().right <=
+            docGutter.getBoundingClientRect().left + 1;
+        const leftOk =
+          !!docLine &&
+          !!removedLine &&
+          Math.abs(
+            docLine.getBoundingClientRect().left -
+              removedLine.getBoundingClientRect().left,
+          ) < 1;
+        const rowsOk = nums.every((num) => {
+          const line = document.querySelector<HTMLElement>(
+            `.sg-removed .sg-line[data-line="${num.textContent}"]`,
+          );
+          if (!line) return false;
+          const numBox = num.getBoundingClientRect();
+          const lineBox = line.getBoundingClientRect();
+          const mid = (numBox.top + numBox.bottom) / 2;
+          return mid >= lineBox.top - 1 && mid <= lineBox.bottom + 1;
+        });
+        return orderOk && leftOk && rowsOk;
+      }),
+    )
+    .toBe(true);
+  await demo.page.getByRole("checkbox", { name: "Changes" }).uncheck();
+  await expect(demo.page.locator(".sg-base-numbers")).toBeHidden();
+  await demo.page.getByRole("checkbox", { name: "Changes" }).check();
+  await expect(demo.page.locator(".sg-base-numbers")).toBeVisible();
+  await demo.page.getByRole("checkbox", { name: "Line numbers" }).uncheck();
+  await expect(demo.page.locator(".sg-base-numbers")).toHaveCount(0);
+  await expect(demo.page.locator(".sg-numbers")).toHaveCount(0);
 });

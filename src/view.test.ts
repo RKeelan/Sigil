@@ -323,11 +323,40 @@ describe("changes", () => {
   const count = (sigil: Sigil, selector: string) =>
     sigil.view.dom.querySelectorAll(selector).length;
 
-  test("draws lines taken out where they were, numbered from the index", () => {
+  test("draws lines taken out where they were, with base numbers in the left gutter column", () => {
     const sigil = review();
     const removed = sigil.view.contentDOM.querySelector(".sg-removed");
-    expect(removed?.querySelector(".sg-removed-number")?.textContent).toBe("4");
+    expect(removed?.querySelector(".sg-removed-number")).toBeNull();
     expect(removed?.querySelector(".sg-line")?.textContent).toBe("three");
+    expect(sigil.view.dom.classList.contains("sg-diff-numbers")).toBe(true);
+    expect(
+      sigil.view.dom.querySelector(".sg-base-numbers .sg-removed-number")
+        ?.textContent,
+    ).toBe("4");
+    // Unchanged, edited, and unchanged lines carry their base numbers; added line 5 has none.
+    const baseLines = [
+      ...sigil.view.dom.querySelectorAll(
+        ".sg-base-numbers .sg-base-number[data-doc-line]",
+      ),
+    ].map((el) => [el.getAttribute("data-doc-line"), el.textContent]);
+    expect(baseLines).toEqual([
+      ["1", "1"],
+      ["2", "2"],
+      ["3", "3"],
+      ["4", "5"],
+      ["6", "6"],
+    ]);
+    // Turning changes off or removing all diffs returns to a single column.
+    sigil.setSettings({ showChanges: false });
+    expect(sigil.view.dom.classList.contains("sg-diff-numbers")).toBe(false);
+    sigil.setSettings({ showChanges: true });
+    expect(sigil.view.dom.classList.contains("sg-diff-numbers")).toBe(true);
+    sigil.setChanges({ index: text });
+    expect(sigil.view.dom.classList.contains("sg-diff-numbers")).toBe(false);
+    sigil.setChanges({ index });
+    sigil.setSettings({ lineNumbers: false });
+    expect(count(sigil, ".sg-base-numbers")).toBe(0);
+    expect(count(sigil, ".sg-removed-number")).toBe(0);
   });
 
   test("marks an edit within a line, and lines put in", () => {
@@ -356,7 +385,7 @@ describe("changes", () => {
     const sigil = open("a\nthe slow brown fox\nb");
     sigil.setChanges({ index: "a\ngone entirely\nthe quick brown fox\nb" });
     const removed = sigil.view.contentDOM.querySelector(".sg-removed");
-    expect(removed?.textContent).toBe("2gone entirely");
+    expect(removed?.textContent).toBe("gone entirely");
     expect(count(sigil, ".sg-edited")).toBe(1);
     expect(count(sigil, ".sg-actions .sg-action")).toBe(1);
   });
@@ -483,7 +512,7 @@ describe("changes", () => {
     const sigil = open("one");
     sigil.setChanges({ index: "one\ntwo" });
     const removed = sigil.view.contentDOM.querySelector(".sg-removed");
-    expect(removed?.textContent).toBe("2two");
+    expect(removed?.textContent).toBe("two");
     applyChange(sigil.view, "1:2:1:1");
     expect(count(sigil, ".sg-removed")).toBe(0);
   });

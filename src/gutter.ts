@@ -1,11 +1,45 @@
-import { type Extension, StateField } from "@codemirror/state";
 import {
-  type EditorView,
+  type EditorState,
+  type Extension,
+  Facet,
+  StateField,
+} from "@codemirror/state";
+import {
+  EditorView,
   GutterMarker,
   gutter,
   highlightActiveLineGutter,
   ViewPlugin,
+  type WidgetType,
 } from "@codemirror/view";
+
+/**
+ * Supplies line numbers from a base document when a diff is shown: a key whose identity changes
+ * whenever the mapping changes, the base's line count, the 1-based base line number for a 1-based
+ * document line (or null when added), and the 1-based base line numbers for a block widget (or
+ * null when it has none).
+ */
+export interface BaseLineNumbers {
+  readonly key: unknown;
+  readonly lines: number;
+  lineNumber(docLine: number): number | null;
+  widgetNumbers(widget: WidgetType): readonly number[] | null;
+}
+
+/**
+ * Provides base-document line numbers when changes are shown, or null when there are no
+ * differences to display.
+ */
+export const baseLineNumbers =
+  Facet.define<(state: EditorState) => BaseLineNumbers | null>();
+
+function activeBase(state: EditorState): BaseLineNumbers | null {
+  for (const provide of state.facet(baseLineNumbers)) {
+    const info = provide(state);
+    if (info) return info;
+  }
+  return null;
+}
 
 class NumberMarker extends GutterMarker {
   constructor(readonly text: string) {
@@ -24,6 +58,53 @@ class NumberMarker extends GutterMarker {
   }
 }
 
+class BaseNumberMarker extends GutterMarker {
+  constructor(
+    readonly text: string,
+    readonly docLine: number | null,
+  ) {
+    super();
+  }
+
+  override eq(other: BaseNumberMarker) {
+    return this.text === other.text && this.docLine === other.docLine;
+  }
+
+  override toDOM(view: EditorView) {
+    const dom = view.dom.ownerDocument.createElement("span");
+    dom.className = "sg-base-number";
+    dom.textContent = this.text;
+    if (this.docLine !== null) dom.dataset.docLine = String(this.docLine);
+    return dom;
+  }
+}
+
+class RemovedNumbersMarker extends GutterMarker {
+  constructor(readonly numbers: readonly number[]) {
+    super();
+  }
+
+  override eq(other: RemovedNumbersMarker) {
+    return (
+      this.numbers.length === other.numbers.length &&
+      this.numbers.every((num, index) => num === other.numbers[index])
+    );
+  }
+
+  override toDOM(view: EditorView) {
+    const doc = view.dom.ownerDocument;
+    const dom = doc.createElement("span");
+    dom.className = "sg-removed-numbers";
+    for (const num of this.numbers) {
+      const span = dom.appendChild(doc.createElement("span"));
+      span.className = "sg-removed-number";
+      span.textContent = String(num);
+    }
+    view.plugin(centre)?.schedule();
+    return dom;
+  }
+}
+
 /**
  * How many digits the gutter has room for: at least three, and as many as the longest line
  * number the document has had, so that the gutter widens when it must and never narrows.
@@ -31,6 +112,22 @@ class NumberMarker extends GutterMarker {
 const digits = StateField.define<number>({
   create: (state) => Math.max(3, String(state.doc.lines).length),
   update: (value, tr) => Math.max(value, String(tr.state.doc.lines).length),
+});
+
+/**
+ * How many digits the base-document gutter has room for while differences are shown, or 0 when
+ * there are no differences and the column is hidden.
+ */
+const baseDigits = StateField.define<number>({
+  create: (state) => {
+    const base = activeBase(state);
+    return base ? Math.max(3, String(base.lines).length) : 0;
+  },
+  update(value, tr) {
+    const base = activeBase(tr.state);
+    if (!base) return 0;
+    return Math.max(value, 3, String(base.lines).length);
+  },
 });
 
 interface Span {
@@ -109,33 +206,90 @@ const centre = ViewPlugin.fromClass(
         lines.set(view.state.doc.lineAt(at).number, line);
       }
       const moves: [HTMLElement, number][] = [];
-      for (const number of view.dom.querySelectorAll<HTMLElement>(
-        ".sg-numbers .sg-number",
-      )) {
-        const line = lines.get(Number(number.textContent));
-        const row = line && firstRow(line);
+      const align = (
+        number: HTMLElement,
+        line: HTMLElement | undefined,
+        fallbackBox: boolean,
+      ) => {
+        const row =
+          (line && firstRow(line)) ||
+          (fallbackBox && line ? line.getBoundingClientRect() : null);
         const current = Number.parseFloat(number.style.top) || 0;
         let offset = 0;
-        if (row) {
+        if (row && row.bottom > row.top) {
           // Where the number would be unmoved, less where it is now, gives how far to move it.
           const box = number.getBoundingClientRect();
           offset = Math.round((middle(row) - middle(box) + current) * 2) / 2;
         }
         if (offset !== current) moves.push([number, offset]);
-      }
+      };
+      for (const number of view.dom.querySelectorAll<HTMLElement>(
+        ".sg-numbers .sg-number",
+      ))
+        align(number, lines.get(Number(number.textContent)), false);
+      for (const number of view.dom.querySelectorAll<HTMLElement>(
+        ".sg-base-numbers .sg-base-number[data-doc-line]",
+      ))
+        align(number, lines.get(Number(number.dataset.docLine)), false);
+      const removed = new Map<number, HTMLElement>();
+      for (const line of view.contentDOM.querySelectorAll<HTMLElement>(
+        ".sg-removed .sg-line[data-line]",
+      ))
+        removed.set(Number(line.dataset.line), line);
+      for (const number of view.dom.querySelectorAll<HTMLElement>(
+        ".sg-base-numbers .sg-removed-number",
+      ))
+        align(number, removed.get(Number(number.textContent)), true);
       return moves;
     }
   },
 );
 
+const diffNumbersClass = EditorView.editorAttributes.of((view) =>
+  view.state.field(baseDigits) > 0 ? { class: "sg-diff-numbers" } : null,
+);
+
 /**
  * A gutter that numbers source lines. A wrapped line is numbered once, on its first row, which
  * CodeMirror's own line-number gutter has no way to arrange, and each number is centred on that
- * row, however tall the row is.
+ * row, however tall the row is. When differences are shown, a second column on the left holds the
+ * base document's line numbers.
  */
 export function lineNumbers(): Extension {
   return [
     digits,
+    baseDigits,
+    diffNumbersClass,
+    gutter({
+      class: "sg-base-numbers",
+      lineMarker(view, line) {
+        const base = activeBase(view.state);
+        if (!base) return null;
+        const docLine = view.state.doc.lineAt(line.from).number;
+        const baseLine = base.lineNumber(docLine);
+        return baseLine === null
+          ? null
+          : new BaseNumberMarker(String(baseLine), docLine);
+      },
+      lineMarkerChange(update) {
+        return (
+          activeBase(update.startState)?.key !== activeBase(update.state)?.key
+        );
+      },
+      widgetMarker(view, widget) {
+        const numbers = activeBase(view.state)?.widgetNumbers(widget);
+        return numbers?.length ? new RemovedNumbersMarker(numbers) : null;
+      },
+      initialSpacer: (view) =>
+        new BaseNumberMarker("0".repeat(view.state.field(baseDigits)), null),
+      updateSpacer: (spacer, update) =>
+        update.startState.field(baseDigits) === update.state.field(baseDigits)
+          ? spacer
+          : new BaseNumberMarker(
+              "0".repeat(update.state.field(baseDigits)),
+              null,
+            ),
+    }),
     gutter({
       class: "sg-numbers",
       lineMarker(view, line) {
