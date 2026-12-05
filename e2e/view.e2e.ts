@@ -60,13 +60,13 @@ test("the Reveal control switches between lines and constructs", async ({
   await demo.open("basics");
   await demo.setText("some **bold** and *more* here", 1);
   const line = demo.page.locator(".cm-line").first();
-  await expect(line).toHaveText("some **bold** and *more* here");
-  await demo.page.getByRole("radio", { name: "Construct" }).check();
   await expect(line).toHaveText("some bold and more here");
   await demo.cursorAfter("**bo");
   await expect(line).toHaveText("some **bold** and more here");
-  await demo.page.getByRole("radio", { name: "Line" }).check();
+  await demo.reveal("Line");
   await expect(line).toHaveText("some **bold** and *more* here");
+  await demo.reveal("Construct");
+  await expect(line).toHaveText("some **bold** and more here");
 });
 
 /** The number of characters in each row of a wrapped line, its last row left out. */

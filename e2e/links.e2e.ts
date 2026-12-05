@@ -133,6 +133,7 @@ test("once a link's syntax is shown, its text looks like the text around it, wit
   demo,
 }) => {
   await demo.open("basics");
+  await demo.reveal("Line");
   // The cursor in the first CodeMirror link shows the syntax of both links to CodeMirror.
   await demo.cursorAfter("A link looks like [Code");
   await expect(
@@ -173,6 +174,7 @@ test("once a link's syntax is shown, its destination is the link", async ({
   demo,
 }) => {
   await demo.open("basics");
+  await demo.reveal("Line");
   await stubOpen(demo);
   await demo.setText(`${linked}\n[ref]: https://example.com/r\n`, 5);
   const destination = demo.page.locator(".sg-link", {
@@ -199,6 +201,7 @@ test("once a link's syntax is shown, a click on its text edits it", async ({
   demo,
 }) => {
   await demo.open("basics");
+  await demo.reveal("Line");
   await stubOpen(demo);
   await demo.setText(linked, 5);
   await clickText(demo, "the site");
@@ -241,6 +244,7 @@ test("with Open links on click off, once a link's syntax is shown, Ctrl+click on
   demo,
 }) => {
   await demo.open("basics");
+  await demo.reveal("Line");
   await clickOpens(demo, false);
   await stubOpen(demo);
   await demo.setText(linked, 5);

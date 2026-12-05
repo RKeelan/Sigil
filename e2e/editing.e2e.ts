@@ -107,6 +107,7 @@ test("the syntax of the cursor's line is shown, and of no other", async ({
   demo,
 }) => {
   await demo.open("basics");
+  await demo.reveal("Line");
   await demo.setText("first *one*\n\nsecond **two** and `code`\n", 0);
   await expect(demo.line("first")).toHaveText("first *one*");
   await expect(demo.line("second")).toHaveText("second two and code");
@@ -142,6 +143,7 @@ test("a list item's text doesn't move when the cursor enters it", async ({
   demo,
 }) => {
   await demo.open("basics");
+  await demo.reveal("Line");
   await demo.setText("- one\n  - two words\n\n> quoted text\n", 0);
   const left = (text: string) =>
     demo.page.evaluate((needle) => {

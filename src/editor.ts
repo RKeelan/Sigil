@@ -129,7 +129,7 @@ export const defaultSettings: Settings = {
   lineNumbers: true,
   minimap: true,
   measure: 90,
-  reveal: "line",
+  reveal: "construct",
   clickFollowsLinks: true,
   showChanges: true,
   changeView: "unstaged",
