@@ -4,8 +4,12 @@ import {
   findPrevious,
   getSearchQuery,
   openSearchPanel,
+  replaceAll,
+  replaceNext,
+  SearchQuery,
   search,
   searchPanelOpen,
+  selectMatches,
   selectSelectionMatches,
   setSearchQuery,
 } from "@codemirror/search";
@@ -15,18 +19,444 @@ import {
   type Extension,
   Prec,
 } from "@codemirror/state";
-import { type Command, keymap, ViewPlugin } from "@codemirror/view";
+import {
+  type Command,
+  type EditorView,
+  keymap,
+  type Panel,
+  runScopeHandlers,
+  type ViewUpdate,
+} from "@codemirror/view";
 
-/** Opens the search panel with the cursor in its replace field. */
+/** The most matches the panel counts. Past it, the count says "9999+". */
+export const matchLimit = 9999;
+
+/** Where the matches of a query are, in order, as many as the panel counts. */
+export interface Matches {
+  from: number[];
+  to: number[];
+  /** Whether there are more matches than were counted. */
+  capped: boolean;
+}
+
+/** The matches of a query in a document, up to a limit. */
+export function findMatches(
+  state: EditorState,
+  query: SearchQuery,
+  limit = matchLimit,
+): Matches {
+  const matches: Matches = { from: [], to: [], capped: false };
+  if (!query.search || !query.valid) return matches;
+  const cursor = query.getCursor(state);
+  for (let next = cursor.next(); !next.done; next = cursor.next()) {
+    if (matches.from.length === limit) {
+      matches.capped = true;
+      break;
+    }
+    matches.from.push(next.value.from);
+    matches.to.push(next.value.to);
+  }
+  return matches;
+}
+
+/**
+ * What the panel says of the matches, as VS Code does: "2 of 7" when the selection is the second
+ * of seven, "? of 7" when it is none of them, and "No results" when there are none or there is
+ * nothing to find.
+ */
+export function describeMatches(
+  query: SearchQuery,
+  matches: Matches,
+  selection: { from: number; to: number },
+): string {
+  const total = matches.from.length;
+  if (!query.search || total === 0) return "No results";
+  const count = matches.capped ? `${total}+` : `${total}`;
+  // The first match that starts at or after the selection, found by halving.
+  let low = 0;
+  let high = total;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if ((matches.from[mid] ?? 0) < selection.from) low = mid + 1;
+    else high = mid;
+  }
+  const current =
+    matches.from[low] === selection.from && matches.to[low] === selection.to
+      ? `${low + 1}`
+      : "?";
+  return `${current} of ${count}`;
+}
+
+const svgNamespace = "http://www.w3.org/2000/svg";
+
+/** An icon, drawn in the current colour from 16-unit paths. */
+function icon(...paths: string[]): SVGSVGElement {
+  const svg = document.createElementNS(svgNamespace, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("sg-find-icon");
+  for (const d of paths) {
+    const path = document.createElementNS(svgNamespace, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+const icons = {
+  chevron: () => icon("M6 3.5 10.5 8 6 12.5"),
+  previous: () => icon("M8 13V3", "M3.5 7.5 8 3l4.5 4.5"),
+  next: () => icon("M8 3v10", "M3.5 8.5 8 13l4.5-4.5"),
+  selectAll: () =>
+    icon("M2.5 3.5h11v3.5h-11z", "M2.5 9h11v3.5h-11z", "M5 1.5v13"),
+  close: () => icon("M4 4l8 8", "M12 4l-8 8"),
+  replace: () => icon("M12.5 3v4.5a2 2 0 0 1-2 2h-7", "M6 6.5l-3 3 3 3"),
+  replaceAll: () =>
+    icon(
+      "M12.5 2v4.5a2 2 0 0 1-2 2h-7",
+      "M6 5.5l-3 3 3 3",
+      "M14.5 2v6.5a2 2 0 0 1-2 2",
+    ),
+};
+
+function element<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  attributes: Record<string, string>,
+  ...children: (Node | string)[]
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes))
+    node.setAttribute(name, value);
+  node.append(...children);
+  return node;
+}
+
+/** A button with an icon or a few characters, named for the screen reader and the tooltip. */
+function button(
+  name: string,
+  label: string,
+  content: Node | string,
+  onClick: () => void,
+  className = "sg-find-button",
+): HTMLButtonElement {
+  const node = element(
+    "button",
+    {
+      type: "button",
+      name,
+      class: className,
+      "aria-label": label,
+      title: label,
+    },
+    content,
+  );
+  // Clicking a button leaves the focus in the field the user was typing in.
+  node.addEventListener("mousedown", (event) => event.preventDefault());
+  node.addEventListener("click", onClick);
+  return node;
+}
+
+/** Whether the replace row was showing when the panel was last open, by editor. */
+const replaceShown = new WeakMap<EditorView, boolean>();
+
+/** The open panels, by editor. */
+const panels = new WeakMap<EditorView, FindPanel>();
+
+/**
+ * Find and replace, laid out as VS Code's find widget is: a field to find with its options inside
+ * it, a count of the matches, buttons to go between them, and a replace row the chevron on the
+ * left shows and hides.
+ */
+class FindPanel implements Panel {
+  readonly dom: HTMLElement;
+  readonly top = true;
+  /** The query as the panel's fields have it. */
+  private query: SearchQuery;
+  /** The query the matches were counted for, and the matches. */
+  private counted: SearchQuery;
+  private matches: Matches;
+  private readonly searchField: HTMLInputElement;
+  private readonly replaceField: HTMLInputElement;
+  private readonly options: Record<
+    "caseSensitive" | "wholeWord" | "regexp",
+    HTMLButtonElement
+  >;
+  private readonly count: HTMLElement;
+  private readonly toggle: HTMLButtonElement;
+  private readonly needsMatches: HTMLButtonElement[];
+
+  constructor(private readonly view: EditorView) {
+    this.query = getSearchQuery(view.state);
+    const commit = () => this.commit();
+    const field = (name: string, label: string, value: string) => {
+      const input = element("input", {
+        type: "text",
+        name,
+        class: "sg-find-input",
+        placeholder: label,
+        "aria-label": label,
+        spellcheck: "false",
+        autocomplete: "off",
+        form: "",
+      });
+      input.value = value;
+      input.addEventListener("input", commit);
+      input.addEventListener("change", commit);
+      return input;
+    };
+    this.searchField = field("search", "Find", this.query.search);
+    this.searchField.setAttribute("main-field", "true");
+    this.replaceField = field("replace", "Replace", this.query.replace);
+
+    const option = (
+      name: string,
+      label: string,
+      content: Node | string,
+      key: keyof FindPanel["options"],
+    ) => {
+      const node = button(
+        name,
+        label,
+        content,
+        () => {
+          node.setAttribute(
+            "aria-pressed",
+            String(node.getAttribute("aria-pressed") !== "true"),
+          );
+          commit();
+        },
+        "sg-find-option",
+      );
+      node.setAttribute("aria-pressed", String(this.query[key]));
+      return node;
+    };
+    this.options = {
+      caseSensitive: option(
+        "case",
+        "Match case (Alt+C)",
+        "Aa",
+        "caseSensitive",
+      ),
+      wholeWord: option(
+        "word",
+        "Match whole word (Alt+W)",
+        element("span", { class: "sg-find-word" }, "ab"),
+        "wholeWord",
+      ),
+      regexp: option("re", "Use regular expression (Alt+R)", ".*", "regexp"),
+    };
+
+    this.count = element("div", {
+      class: "sg-find-count",
+      "aria-live": "polite",
+    });
+    const previous = button(
+      "prev",
+      "Previous match (Shift+Enter)",
+      icons.previous(),
+      () => findPrevious(view),
+    );
+    const next = button("next", "Next match (Enter)", icons.next(), () =>
+      findNext(view),
+    );
+    const selectAll = button(
+      "select",
+      "Select all matches (Alt+Enter)",
+      icons.selectAll(),
+      () => this.selectAll(),
+    );
+    const close = button("close", "Close (Escape)", icons.close(), () =>
+      closeSearchPanel(view),
+    );
+    const replace = button("replace", "Replace (Enter)", icons.replace(), () =>
+      replaceNext(view),
+    );
+    const replaceEvery = button(
+      "replaceAll",
+      "Replace all (Ctrl+Alt+Enter)",
+      icons.replaceAll(),
+      () => replaceAll(view),
+    );
+    this.needsMatches = [previous, next, selectAll, replace, replaceEvery];
+
+    this.toggle = button(
+      "toggleReplace",
+      "Toggle replace",
+      icons.chevron(),
+      () => this.showReplace(!this.replaceIsShown()),
+    );
+    this.toggle.className = "sg-find-toggle";
+
+    const findRow = element(
+      "div",
+      { class: "sg-find-row" },
+      element(
+        "div",
+        { class: "sg-find-field" },
+        this.searchField,
+        this.options.caseSensitive,
+        this.options.wholeWord,
+        this.options.regexp,
+      ),
+      this.count,
+      previous,
+      next,
+      selectAll,
+      close,
+    );
+    const replaceRow = element(
+      "div",
+      { class: "sg-find-row sg-find-replace-row" },
+      element("div", { class: "sg-find-field" }, this.replaceField),
+      replace,
+      replaceEvery,
+    );
+    const readOnly = view.state.readOnly;
+    this.dom = element(
+      "div",
+      {
+        class: "sg-find",
+        role: "search",
+        "aria-label": readOnly ? "Find" : "Find and replace",
+      },
+      ...(readOnly ? [] : [this.toggle]),
+      element(
+        "div",
+        { class: "sg-find-rows" },
+        findRow,
+        ...(readOnly ? [] : [replaceRow]),
+      ),
+    );
+    this.dom.addEventListener("keydown", (event) => this.keydown(event));
+    this.showReplace(!readOnly && (replaceShown.get(view) ?? false));
+    this.counted = this.query;
+    this.matches = findMatches(view.state, this.query);
+    this.describe();
+    panels.set(view, this);
+  }
+
+  mount() {
+    this.searchField.select();
+  }
+
+  destroy() {
+    panels.delete(this.view);
+  }
+
+  update(update: ViewUpdate) {
+    for (const tr of update.transactions)
+      for (const effect of tr.effects)
+        if (effect.is(setSearchQuery) && !effect.value.eq(this.query))
+          this.setQuery(effect.value);
+    const query = getSearchQuery(update.state);
+    const queryChanged = !query.eq(this.counted);
+    if (queryChanged || update.docChanged) {
+      this.counted = query;
+      this.matches = findMatches(update.state, query);
+    }
+    if (queryChanged || update.docChanged || update.selectionSet)
+      this.describe();
+  }
+
+  /** Shows the replace row with the cursor in it. */
+  focusReplace() {
+    if (this.view.state.readOnly) return false;
+    this.showReplace(true);
+    this.replaceField.focus();
+    this.replaceField.select();
+    return true;
+  }
+
+  private replaceIsShown() {
+    return this.dom.classList.contains("sg-find-replacing");
+  }
+
+  private showReplace(shown: boolean) {
+    this.dom.classList.toggle("sg-find-replacing", shown);
+    this.toggle.setAttribute("aria-expanded", String(shown));
+    replaceShown.set(this.view, shown);
+    if (
+      !shown &&
+      this.dom.contains(this.replaceField.ownerDocument.activeElement)
+    )
+      this.searchField.focus();
+  }
+
+  private commit() {
+    const pressed = (key: keyof FindPanel["options"]) =>
+      this.options[key].getAttribute("aria-pressed") === "true";
+    const query = new SearchQuery({
+      search: this.searchField.value,
+      caseSensitive: pressed("caseSensitive"),
+      regexp: pressed("regexp"),
+      wholeWord: pressed("wholeWord"),
+      replace: this.replaceField.value,
+    });
+    if (query.eq(this.query)) return;
+    this.query = query;
+    this.view.dispatch({ effects: setSearchQuery.of(query) });
+  }
+
+  private setQuery(query: SearchQuery) {
+    this.query = query;
+    this.searchField.value = query.search;
+    this.replaceField.value = query.replace;
+    for (const key of ["caseSensitive", "wholeWord", "regexp"] as const)
+      this.options[key].setAttribute("aria-pressed", String(query[key]));
+  }
+
+  private describe() {
+    this.count.textContent = describeMatches(
+      this.counted,
+      this.matches,
+      this.view.state.selection.main,
+    );
+    const none = this.matches.from.length === 0;
+    this.dom.classList.toggle(
+      "sg-find-none",
+      Boolean(this.counted.search) && none,
+    );
+    for (const node of this.needsMatches) node.disabled = none;
+  }
+
+  private selectAll() {
+    if (selectMatches(this.view)) this.view.focus();
+  }
+
+  private keydown(event: KeyboardEvent) {
+    if (runScopeHandlers(this.view, event, "search-panel")) {
+      event.preventDefault();
+      return;
+    }
+    const target = event.target;
+    if (event.altKey && !event.ctrlKey && !event.metaKey) {
+      const key = { KeyC: "caseSensitive", KeyW: "wholeWord", KeyR: "regexp" }[
+        event.code
+      ] as keyof FindPanel["options"] | undefined;
+      if (key) {
+        event.preventDefault();
+        this.options[key].click();
+        return;
+      }
+    }
+    if (event.key !== "Enter") return;
+    if (target === this.searchField) {
+      event.preventDefault();
+      if (event.altKey) this.selectAll();
+      else (event.shiftKey ? findPrevious : findNext)(this.view);
+    } else if (target === this.replaceField) {
+      event.preventDefault();
+      if ((event.ctrlKey || event.metaKey) && event.altKey)
+        replaceAll(this.view);
+      else replaceNext(this.view);
+    }
+  }
+}
+
+/** Opens the search panel with its replace row showing and the cursor in its replace field. */
 const openReplacePanel: Command = (view) => {
   openSearchPanel(view);
-  const field = view.dom.querySelector<HTMLInputElement>(
-    ".cm-search input[name=replace]",
-  );
-  if (!field) return false;
-  field.focus();
-  field.select();
-  return true;
+  return panels.get(view)?.focusReplace() ?? false;
 };
 
 /**
@@ -63,49 +493,16 @@ const findAsYouType = EditorState.transactionFilter.of((tr) => {
 });
 
 /**
- * Searches on every change to the panel's text, as from a paste, and not only when a key comes
- * up, which is when CodeMirror's panel reads it.
- */
-const searchOnInput = ViewPlugin.define((view) => {
-  const listener = (event: Event) => {
-    const target = event.target;
-    if (target instanceof HTMLInputElement && target.closest(".cm-search"))
-      target.dispatchEvent(new Event("change"));
-  };
-  view.dom.addEventListener("input", listener);
-  return {
-    destroy: () => view.dom.removeEventListener("input", listener),
-  };
-});
-
-/**
- * The panel's text. CodeMirror's own is lower case and abbreviated, as in "regexp" and "by
- * word", where other editors say "Regular expression" and "Whole word".
- */
-const phrases = EditorState.phrases.of({
-  next: "Next",
-  previous: "Previous",
-  all: "Select all",
-  "match case": "Match case",
-  regexp: "Regular expression",
-  "by word": "Whole word",
-  replace: "Replace",
-  "replace all": "Replace all",
-  close: "Close",
-});
-
-/**
- * Find and replace, in a panel above the text, which goes to a match as the user types. Its keys are VS Code's: Ctrl+F finds, Ctrl+H
- * replaces, F3 and Shift+F3 go to the next and previous match, and Ctrl+Shift+L selects every
- * occurrence of the selection. Escape closes the panel.
+ * Find and replace, in a panel that floats over the top right of the text, as VS Code's does, and
+ * that goes to a match as the user types and counts the matches. Its keys are VS Code's: Ctrl+F
+ * finds, Ctrl+H replaces, F3 and Shift+F3 go to the next and previous match, and Ctrl+Shift+L
+ * selects every occurrence of the selection. Escape closes the panel.
  */
 export function searchPanel(): Extension {
   const scope = "editor search-panel";
   return [
-    search({ top: true }),
+    search({ top: true, createPanel: (view) => new FindPanel(view) }),
     findAsYouType,
-    searchOnInput,
-    phrases,
     // Above the editing keys, so that Escape closes the panel before it collapses a selection.
     Prec.high(
       keymap.of([
