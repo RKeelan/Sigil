@@ -18,10 +18,16 @@ function press(sigil: Sigil, key: string, modifiers: KeyboardEventInit = {}) {
 
 function field(name: string): HTMLInputElement {
   const input = document.querySelector<HTMLInputElement>(
-    `.cm-search input[name=${name}]`,
+    `.sg-find input[name=${name}]`,
   );
   if (!input) throw new Error(`The panel has no ${name} field.`);
   return input;
+}
+
+function typeToFind(text: string) {
+  const find = field("search");
+  find.value = text;
+  find.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 describe("search panel", () => {
@@ -53,21 +59,75 @@ describe("search panel", () => {
   test("labels its controls in sentence case", () => {
     const sigil = openSigil("alpha");
     press(sigil, "f", { ctrlKey: true });
-    const labels = [...document.querySelectorAll(".cm-search button")].map(
-      (button) => button.getAttribute("aria-label") ?? button.textContent,
+    const labels = [...document.querySelectorAll(".sg-find button")].map(
+      (button) => button.getAttribute("aria-label"),
     );
     expect(labels).toEqual([
-      "Next",
-      "Previous",
-      "Select all",
-      "Replace",
-      "Replace all",
-      "Close",
+      "Toggle replace",
+      "Match case (Alt+C)",
+      "Match whole word (Alt+W)",
+      "Use regular expression (Alt+R)",
+      "Previous match (Shift+Enter)",
+      "Next match (Enter)",
+      "Select all matches (Alt+Enter)",
+      "Close (Escape)",
+      "Replace (Enter)",
+      "Replace all (Ctrl+Alt+Enter)",
     ]);
-    const options = [...document.querySelectorAll(".cm-search label")].map(
-      (label) => label.textContent,
+  });
+
+  test("shows the replace row on Ctrl+H, and the chevron hides it", () => {
+    const sigil = openSigil("alpha");
+    const panel = () => document.querySelector(".sg-find");
+    press(sigil, "f", { ctrlKey: true });
+    expect(panel()?.classList.contains("sg-find-replacing")).toBe(false);
+    press(sigil, "h", { ctrlKey: true });
+    expect(panel()?.classList.contains("sg-find-replacing")).toBe(true);
+    document
+      .querySelector<HTMLButtonElement>(".sg-find [name=toggleReplace]")
+      ?.click();
+    expect(panel()?.classList.contains("sg-find-replacing")).toBe(false);
+  });
+
+  test("counts the matches, and says which one is selected", () => {
+    const sigil = openSigil("one two one two one");
+    const count = () => document.querySelector(".sg-find-count")?.textContent;
+    press(sigil, "f", { ctrlKey: true });
+    expect(count()).toBe("No results");
+    typeToFind("one");
+    expect(count()).toBe("1 of 3");
+    press(sigil, "F3");
+    expect(count()).toBe("2 of 3");
+    sigil.view.dispatch({ selection: { anchor: 5 } });
+    expect(count()).toBe("? of 3");
+    sigil.view.dispatch({ changes: { from: 0, insert: "one " } });
+    expect(count()).toBe("? of 4");
+    typeToFind("three");
+    expect(count()).toBe("No results");
+    const next = document.querySelector<HTMLButtonElement>(
+      ".sg-find [name=next]",
     );
-    expect(options).toEqual(["Match case", "Regular expression", "Whole word"]);
+    expect(next?.disabled).toBe(true);
+  });
+
+  test("toggles an option with its button or Alt and its letter", () => {
+    const sigil = openSigil("One one");
+    const count = () => document.querySelector(".sg-find-count")?.textContent;
+    press(sigil, "f", { ctrlKey: true });
+    typeToFind("one");
+    expect(count()).toBe("1 of 2");
+    field("search").dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "c",
+        code: "KeyC",
+        altKey: true,
+        bubbles: true,
+      }),
+    );
+    expect(count()).toBe("1 of 1");
+    expect(sigil.view.state.selection.main.from).toBe(4);
+    document.querySelector<HTMLButtonElement>(".sg-find [name=case]")?.click();
+    expect(count()).toBe("2 of 2");
   });
 
   test("goes to the next match on F3 and the previous on Shift+F3", () => {
@@ -83,12 +143,6 @@ describe("search panel", () => {
   });
 
   describe("goes to a match as the text to find changes", () => {
-    function typeToFind(text: string) {
-      const find = field("search");
-      find.value = text;
-      find.dispatchEvent(new Event("input", { bubbles: true }));
-    }
-
     const selected = (sigil: Sigil) => {
       const { from, to } = sigil.view.state.selection.main;
       return [from, to];
@@ -137,7 +191,7 @@ describe("search panel", () => {
     replace.value = "three";
     replace.dispatchEvent(new Event("change"));
     document
-      .querySelector<HTMLButtonElement>(".cm-search [name=replaceAll]")
+      .querySelector<HTMLButtonElement>(".sg-find [name=replaceAll]")
       ?.click();
     expect(sigil.text).toBe("three two three");
     expect(edits.length).toBe(1);
