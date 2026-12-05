@@ -163,7 +163,7 @@ function paint() {
 
 function reveal(): Settings["reveal"] {
   const chosen = revealGroup.querySelector<HTMLInputElement>("input:checked");
-  return (chosen?.value ?? "line") as Settings["reveal"];
+  return (chosen?.value ?? "construct") as Settings["reveal"];
 }
 
 function changeView(): Settings["changeView"] {

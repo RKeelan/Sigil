@@ -14,9 +14,9 @@ import type { Reveal, Span } from "./pieces.ts";
  */
 export type RevealScope = "line" | "construct";
 
-/** The reveal scope the editor uses, which is whole lines unless configured otherwise. */
+/** The reveal scope the editor uses, which is only the constructs the selection touches unless configured otherwise. */
 export const revealScope = Facet.define<RevealScope, RevealScope>({
-  combine: (values) => values[0] ?? "line",
+  combine: (values) => values[0] ?? "construct",
 });
 
 /** Says whether a mouse button is down over the text. */

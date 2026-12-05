@@ -66,6 +66,7 @@ test("sets inline math in its line without making a single letter's line taller"
 
 test("shows inline math's source on the cursor's line", async ({ demo }) => {
   await demo.open("basics");
+  await demo.reveal("Line");
   await demo.setText(doc, doc.length);
   await expect(demo.page.locator(".sg-math .katex")).toHaveCount(2);
   await expect(demo.line("intro")).not.toContainText("$`x^2`$");

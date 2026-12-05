@@ -28,6 +28,11 @@ export class DemoPage {
     await this.page.locator(".cm-content").waitFor();
   }
 
+  /** Chooses how much source the cursor reveals, with the Reveal control. */
+  async reveal(scope: "Line" | "Construct") {
+    await this.page.getByRole("radio", { name: scope, exact: true }).check();
+  }
+
   /** The document's text, byte for byte. */
   text(): Promise<string> {
     return this.page.evaluate(() => window.sigil.text);

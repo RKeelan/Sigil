@@ -27,7 +27,9 @@ function mousedown(element: Element | null | undefined) {
 
 describe("live preview", () => {
   test("shows the syntax of the cursor's line only", () => {
-    const sigil = openSigil("# Title\n\nsome *text*\n\n- item");
+    const sigil = openSigil("# Title\n\nsome *text*\n\n- item", {
+      settings: { reveal: "line" },
+    });
     expect(drawn(sigil)).toEqual(["# Title", "", "some text", "", "– item"]);
     sigil.view.dispatch({ selection: { anchor: 12 } });
     expect(drawn(sigil)).toEqual(["Title", "", "some *text*", "", "– item"]);
@@ -212,14 +214,14 @@ describe("live preview, revealing constructs", () => {
     ]);
   });
 
-  test("changes from revealing lines while the editor is open", () => {
+  test("changes to revealing lines while the editor is open", () => {
     const sigil = openSigil("some *text* here");
     sigil.view.dispatch({ selection: { anchor: 1 } });
-    expect(drawn(sigil)).toEqual(["some *text* here"]);
-    sigil.setSettings({ reveal: "construct" });
     expect(drawn(sigil)).toEqual(["some text here"]);
     sigil.setSettings({ reveal: "line" });
     expect(drawn(sigil)).toEqual(["some *text* here"]);
+    sigil.setSettings({ reveal: "construct" });
+    expect(drawn(sigil)).toEqual(["some text here"]);
   });
 
   test("keeps what it shows as it is while a mouse button is down", () => {

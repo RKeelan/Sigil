@@ -87,13 +87,13 @@ describe("edits", () => {
 });
 
 describe("settings", () => {
-  test("default to the system theme, line numbers, a 90-character measure, line reveal, links followed on a click and changes", () => {
+  test("default to the system theme, line numbers, a 90-character measure, construct reveal, links followed on a click and changes", () => {
     expect(openSigil("text").settings).toEqual({
       theme: "system",
       lineNumbers: true,
       minimap: true,
       measure: 90,
-      reveal: "line",
+      reveal: "construct",
       clickFollowsLinks: true,
       showChanges: true,
       changeView: "unstaged",
