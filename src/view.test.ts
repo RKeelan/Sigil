@@ -639,3 +639,82 @@ describe("staged view", () => {
     expect(indexes).toEqual(["second\n"]);
   });
 });
+
+describe("change navigation", () => {
+  const index = "one\ntwo\nthree\nfour\nfive\n";
+  const text = "one\nTWO\nthree\nfive\nsix\n";
+  const head = "one\ntwo\n";
+
+  /** The line, counted from one, the cursor is on. */
+  const line = (sigil: Sigil) =>
+    sigil.view.state.doc.lineAt(sigil.view.state.selection.main.head).number;
+
+  function review(host: Host = {}): Sigil {
+    const sigil = openSigil(text, { host });
+    sigil.setChanges({ index, head });
+    sigil.view.dispatch({ selection: { anchor: 0 } });
+    return sigil;
+  }
+
+  test("goes to the next change, going round to the first after the last", () => {
+    const sigil = review();
+    const lines = [1, 2, 3, 4].map(() => {
+      sigil.nextChange();
+      return line(sigil);
+    });
+    // TWO is edited, four is removed above five, and six is put in.
+    expect(lines).toEqual([2, 4, 5, 2]);
+  });
+
+  test("goes to the previous change, going round to the last before the first", () => {
+    const sigil = review();
+    const lines = [1, 2, 3, 4].map(() => {
+      sigil.previousChange();
+      return line(sigil);
+    });
+    expect(lines).toEqual([5, 4, 2, 5]);
+  });
+
+  test("goes between the Staged view's changes", () => {
+    const sigil = review();
+    sigil.setSettings({ changeView: "staged" });
+    // The index puts in three, four and five after HEAD's two.
+    expect(sigil.changePosition).toEqual({ count: 1, current: null });
+    sigil.nextChange();
+    expect(line(sigil)).toBe(3);
+    expect(sigil.changePosition).toEqual({ count: 1, current: 1 });
+    sigil.previousChange();
+    expect(line(sigil)).toBe(3);
+  });
+
+  test("tells the host how many changes there are and which the cursor is in", () => {
+    const positions: unknown[] = [];
+    const sigil = review({
+      changePosition: (position) => positions.push(position),
+    });
+    sigil.nextChange();
+    sigil.nextChange();
+    sigil.view.dispatch({ selection: { anchor: 0 } });
+    sigil.setSettings({ showChanges: false });
+    expect(positions).toEqual([
+      { count: 3, current: null },
+      { count: 3, current: 1 },
+      { count: 3, current: 2 },
+      { count: 3, current: null },
+      { count: 0, current: null },
+    ]);
+  });
+
+  test("does nothing when no change is shown", () => {
+    const sigil = review();
+    sigil.setSettings({ showChanges: false });
+    sigil.nextChange();
+    sigil.previousChange();
+    expect(line(sigil)).toBe(1);
+    sigil.setSettings({ showChanges: true });
+    sigil.setChanges({ index: text });
+    sigil.nextChange();
+    expect(line(sigil)).toBe(1);
+    expect(sigil.changePosition).toEqual({ count: 0, current: null });
+  });
+});
