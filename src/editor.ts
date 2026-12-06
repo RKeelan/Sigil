@@ -13,7 +13,10 @@ import { drawSelection, EditorView } from "@codemirror/view";
 import {
   type Bases,
   bases as bases_,
+  type ChangePosition,
+  changePosition,
   changesView,
+  goToChange,
   setBases,
 } from "./changes/view.ts";
 import {
@@ -86,6 +89,12 @@ export interface Host {
    * and email links in a new tab, resolving a relative one against the page's address.
    */
   openLink?(href: string): void;
+  /**
+   * Called with how many changes are shown, and which of them the cursor is in, whenever either
+   * changes, so that a host can offer its own Next Change and Previous Change and say "2 of 7".
+   * No change is shown while changes are hidden.
+   */
+  changePosition?(position: ChangePosition): void;
 }
 
 export interface Settings {
@@ -204,6 +213,7 @@ export class Sigil {
   private readonly nonce: string | undefined;
   private readonly scheme: MediaQueryList | null;
   private readonly onScheme = () => this.applyTheme();
+  private reported: ChangePosition = { count: 0, current: null };
 
   constructor(options: Options) {
     this.host = options.host ?? {};
@@ -233,6 +243,7 @@ export class Sigil {
     });
     state = state.update({ selection: { anchor: initialCursor(state) } }).state;
     this.view = new EditorView({ state, parent: options.parent });
+    this.reportPosition();
   }
 
   /** The document's text, with the line endings it was given with. */
@@ -248,6 +259,28 @@ export class Sigil {
   /** Which changes are shown: the Staged view only when the host has supplied `HEAD`. */
   get changeView(): ChangeView {
     return this.working ? "staged" : "unstaged";
+  }
+
+  /** How many changes are shown, and which of them, counted from one, the cursor is in. */
+  get changePosition(): ChangePosition {
+    return changePosition(this.view.state);
+  }
+
+  /**
+   * Moves the cursor to the start of the next change after it, in the view that is shown, going
+   * round to the first after the last, and scrolls it into view. Does nothing when no change is
+   * shown.
+   */
+  nextChange() {
+    goToChange(this.view);
+  }
+
+  /**
+   * Moves the cursor to the start of the last change before it, going round to the last change
+   * before the first, and scrolls it into view. Does nothing when no change is shown.
+   */
+  previousChange() {
+    goToChange(this.view, true);
   }
 
   /**
@@ -445,6 +478,20 @@ export class Sigil {
         this.view.dispatch({ effects: setBases.of(bases) });
       if (scroll) this.view.dispatch({ effects: scroll });
     }
+    this.reportPosition();
+  }
+
+  /** Tells the host where the cursor is among the changes, if that has changed since it was told. */
+  private reportPosition() {
+    const position = changePosition(this.view.state);
+    const { reported } = this;
+    if (
+      position.count === reported.count &&
+      position.current === reported.current
+    )
+      return;
+    this.reported = position;
+    this.host.changePosition?.(position);
   }
 
   /** What the working document is compared with: the index. */
@@ -502,6 +549,7 @@ export class Sigil {
       baseTheme(),
       this.theme.of(paletteTheme(this.palette())),
       this.measure.of(measureTheme(this.current.measure)),
+      EditorView.updateListener.of(() => this.reportPosition()),
     ];
     if (working) {
       // The Staged view shows the index, which the user can't edit, and which isn't checked.

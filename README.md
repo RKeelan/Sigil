@@ -39,6 +39,9 @@ const editor = new Sigil({
     // A link the user followed, as the document writes it, for the host to resolve against the
     // document's location and open. Without it, the page opens it.
     openLink(href) {},
+    // How many changes are shown, and which of them, counted from one, the cursor is in, or
+    // null, whenever either changes.
+    changePosition({ count, current }) {},
   },
   settings: {
     theme: "system",
@@ -56,6 +59,9 @@ editor.setText(text, version); // or start again from the host's text
 editor.setChanges({ index, head }); // the index and HEAD texts to show changes against
 editor.setHostTheme("dark"); // what the System theme follows
 editor.recheckSpelling(); // check the spelling again, as after the dictionary changes
+editor.nextChange(); // move the cursor to the next change, going round after the last
+editor.previousChange(); // or to the previous one
+editor.changePosition; // { count, current }, as the host's changePosition is told
 ```
 
 Every member of `host` is optional. The versions keep the editor's text and the host's in step when an edit crosses a change made elsewhere, as [Document sync](docs/design.md#document-sync) explains.

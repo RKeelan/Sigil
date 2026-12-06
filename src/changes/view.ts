@@ -546,15 +546,63 @@ function goToNext(
             hunk.toB === following.hunk.toB,
       )
     : left[0];
-  if (!target) return;
-  const { doc } = view.state;
-  const { fromB } = target.hunk;
-  const pos = fromB >= doc.lines ? doc.length : doc.line(fromB + 1).from;
+  if (target) moveTo(view, changeStart(view.state, target));
+}
+
+/** Where a change starts in the document: the start of its first line. */
+function changeStart(state: EditorState, block: Block): number {
+  const { doc } = state;
+  const { fromB } = block.hunk;
+  return fromB >= doc.lines ? doc.length : doc.line(fromB + 1).from;
+}
+
+/** Puts the cursor at `pos`, scrolls it into view, and focuses the editor. */
+function moveTo(view: EditorView, pos: number) {
   view.dispatch({
     selection: { anchor: pos },
     effects: EditorView.scrollIntoView(pos, { y: "center" }),
   });
   view.focus();
+}
+
+/**
+ * How many changes are shown, and which of them, counted from one, the cursor is in, or null when
+ * it is in none of them. A change the cursor is in runs from the start of its first line to the
+ * end of its last, or is the line its removed lines are drawn above.
+ */
+export interface ChangePosition {
+  count: number;
+  current: number | null;
+}
+
+export function changePosition(state: EditorState): ChangePosition {
+  const blocks = shownChanges(state);
+  const line = state.doc.lineAt(state.selection.main.head).number - 1;
+  const at = blocks.findIndex(({ hunk }) =>
+    hunk.toB > hunk.fromB
+      ? hunk.fromB <= line && line < hunk.toB
+      : line === Math.min(hunk.fromB, state.doc.lines - 1),
+  );
+  return { count: blocks.length, current: at < 0 ? null : at + 1 };
+}
+
+/**
+ * Moves the cursor to the start of the next change after it, or with `back`, the last change that
+ * starts before it, going round at either end, and scrolls it into view. Returns false, and does
+ * nothing, when no change is shown.
+ */
+export function goToChange(view: EditorView, back = false): boolean {
+  const { state } = view;
+  const starts = shownChanges(state).map((block) => changeStart(state, block));
+  const first = starts[0];
+  const last = starts[starts.length - 1];
+  if (first === undefined || last === undefined) return false;
+  const head = state.selection.main.head;
+  const pos = back
+    ? (starts.findLast((start) => start < head) ?? last)
+    : (starts.find((start) => start > head) ?? first);
+  moveTo(view, pos);
+  return true;
 }
 
 /** Whether a change touches the front matter, which then has to be in view. */
