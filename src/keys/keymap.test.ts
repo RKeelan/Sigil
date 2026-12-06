@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { redo, undo } from "@codemirror/commands";
 import type { EditorState } from "@codemirror/state";
+import { runScopeHandlers } from "@codemirror/view";
+import type { Sigil } from "../editor.ts";
 import { closeSigil, marked, openSigil, stateOf } from "../testing.ts";
 import { editingKeys } from "./keymap.ts";
 
@@ -103,5 +105,47 @@ describe("keys the editor handles", () => {
       window.removeEventListener("keydown", listener);
     }
     expect(reached).toEqual(["q"]);
+  });
+});
+
+describe("default keymap", () => {
+  afterEach(closeSigil);
+
+  /** Presses a key in an editor, returning whether the editor handled it. */
+  function press(sigil: Sigil, key: string, modifiers: KeyboardEventInit) {
+    return runScopeHandlers(
+      sigil.view,
+      new KeyboardEvent("keydown", { key, ...modifiers }),
+      "editor",
+    );
+  }
+
+  test("Ctrl+D deletes the line", () => {
+    const sigil = openSigil("one\ntwo\nthree");
+    sigil.view.dispatch({ selection: { anchor: 5 } });
+    expect(press(sigil, "d", { ctrlKey: true })).toBe(true);
+    expect(sigil.text).toBe("one\nthree");
+  });
+
+  test("Ctrl+Shift+K selects the next occurrence", () => {
+    const sigil = openSigil("one two one");
+    sigil.view.dispatch({ selection: { anchor: 0, head: 3 } });
+    press(sigil, "K", { ctrlKey: true, shiftKey: true, keyCode: 75 });
+    expect(
+      sigil.view.state.selection.ranges.map((r) => [r.from, r.to]),
+    ).toEqual([
+      [0, 3],
+      [8, 11],
+    ]);
+    expect(sigil.text).toBe("one two one");
+  });
+
+  test("types characters that aren't on the keyboard", () => {
+    const sigil = openSigil("");
+    press(sigil, ";", { ctrlKey: true });
+    press(sigil, "A", { ctrlKey: true, shiftKey: true, keyCode: 65 });
+    press(sigil, "C", { ctrlKey: true, shiftKey: true, keyCode: 67 });
+    press(sigil, "D", { ctrlKey: true, shiftKey: true, keyCode: 68 });
+    expect(sigil.text).toBe("—Æ¢°");
   });
 });

@@ -1,5 +1,6 @@
 import {
-  defaultKeymap,
+  defaultKeymap as codeMirrorKeymap,
+  deleteLine,
   history,
   historyKeymap,
   redo,
@@ -8,7 +9,12 @@ import {
 } from "@codemirror/commands";
 import { selectNextOccurrence } from "@codemirror/search";
 import type { Extension, Transaction } from "@codemirror/state";
-import { keymap, ViewPlugin } from "@codemirror/view";
+import {
+  type Command,
+  type KeyBinding,
+  keymap,
+  ViewPlugin,
+} from "@codemirror/view";
 import { continueMarkup, nestItem, outdentItem } from "./lists.ts";
 
 /**
@@ -42,6 +48,43 @@ const keepHandledKeys = ViewPlugin.define((view) => {
   };
 });
 
+/** Types `text` in place of each selection, as if the user had typed it. */
+function insert(text: string): Command {
+  return (view) => {
+    if (view.state.readOnly) return false;
+    view.dispatch(view.state.replaceSelection(text), {
+      scrollIntoView: true,
+      userEvent: "input.type",
+    });
+    return true;
+  };
+}
+
+/**
+ * The editor's keys, which come before CodeMirror's own where both bind a key. Ctrl+D deletes the
+ * line and Ctrl+Shift+K selects the next occurrence, as in the developer's VS Code and Sublime Text
+ * set-ups, and a few keys type characters that aren't on the keyboard.
+ */
+export const defaultKeymap: readonly KeyBinding[] = [
+  { key: "Enter", run: continueMarkup },
+  { key: "Tab", run: nestItem, shift: outdentItem },
+  // Open line: break the line and leave the cursor before the break.
+  { key: "Ctrl-Shift-Enter", run: splitLine },
+  { key: "Mod-d", run: deleteLine, preventDefault: true },
+  { key: "Mod-Shift-k", run: selectNextOccurrence, preventDefault: true },
+  { key: "Mod-;", run: insert("—"), preventDefault: true },
+  { key: "Mod-Shift-a", run: insert("Æ"), preventDefault: true },
+  { key: "Mod-Shift-c", run: insert("¢"), preventDefault: true },
+  { key: "Mod-Shift-d", run: insert("°"), preventDefault: true },
+  // Undo and redo are the editor's even when it has nothing to undo or redo, so that a host
+  // never undoes the document as well. Redo has both of VS Code's keys.
+  { key: "Mod-z", run: undo, preventDefault: true },
+  { key: "Mod-y", run: redo, preventDefault: true },
+  { key: "Mod-Shift-z", run: redo, preventDefault: true },
+  ...historyKeymap,
+  ...codeMirrorKeymap,
+];
+
 /** The editing keys, and an undo history that steps by word. */
 export function editingKeys(): Extension {
   return [
@@ -51,19 +94,6 @@ export function editingKeys(): Extension {
       newGroupDelay: Number.MAX_SAFE_INTEGER,
       joinToEvent: joinsUndoStep,
     }),
-    keymap.of([
-      { key: "Enter", run: continueMarkup },
-      { key: "Tab", run: nestItem, shift: outdentItem },
-      // Open line: break the line and leave the cursor before the break.
-      { key: "Ctrl-Shift-Enter", run: splitLine },
-      { key: "Mod-d", run: selectNextOccurrence, preventDefault: true },
-      // Undo and redo are the editor's even when it has nothing to undo or redo, so that a host
-      // never undoes the document as well. Redo has both of VS Code's keys.
-      { key: "Mod-z", run: undo, preventDefault: true },
-      { key: "Mod-y", run: redo, preventDefault: true },
-      { key: "Mod-Shift-z", run: redo, preventDefault: true },
-      ...historyKeymap,
-      ...defaultKeymap,
-    ]),
+    keymap.of(defaultKeymap),
   ];
 }

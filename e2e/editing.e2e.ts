@@ -228,7 +228,7 @@ test("undo steps back a word at a time and restores the cursor", async ({
   expect(await demo.text()).toBe("start one ");
 });
 
-test("Alt+Up moves a line and Ctrl+D selects the next occurrence", async ({
+test("Alt+Up moves a line and Ctrl+Shift+K selects the next occurrence", async ({
   demo,
 }) => {
   await demo.open("basics");
@@ -236,10 +236,17 @@ test("Alt+Up moves a line and Ctrl+D selects the next occurrence", async ({
   await demo.page.keyboard.press("Alt+ArrowUp");
   expect(await demo.text()).toBe("two\none\none");
   await demo.cursor(5);
-  await demo.page.keyboard.press("Control+d");
-  await demo.page.keyboard.press("Control+d");
+  await demo.page.keyboard.press("Control+Shift+K");
+  await demo.page.keyboard.press("Control+Shift+K");
   await demo.page.keyboard.type("x");
   expect(await demo.text()).toBe("two\nx\nx");
+});
+
+test("Ctrl+D deletes the line", async ({ demo }) => {
+  await demo.open("basics");
+  await demo.setText("one\ntwo\nthree", 5);
+  await demo.page.keyboard.press("Control+d");
+  expect(await demo.text()).toBe("one\nthree");
 });
 
 test("a snippet is offered for its trigger and taken with Tab", async ({
