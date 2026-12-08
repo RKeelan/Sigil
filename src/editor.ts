@@ -60,6 +60,12 @@ export interface TextChange {
   insert: string;
 }
 
+/** The inclusive, 1-based source line numbers of the main selection's endpoints. */
+export interface LineRange {
+  start: number;
+  end: number;
+}
+
 /**
  * Everything the editor needs from outside itself. Every member is optional: a host that leaves
  * one out goes without what it provides.
@@ -95,6 +101,8 @@ export interface Host {
    * No change is shown while changes are hidden.
    */
   changePosition?(position: ChangePosition): void;
+  /** Called with the main selection's line range on creation and whenever either endpoint changes lines. */
+  selection?(lines: LineRange): void;
 }
 
 export interface Settings {
@@ -213,6 +221,7 @@ export class Sigil {
   private readonly nonce: string | undefined;
   private readonly scheme: MediaQueryList | null;
   private readonly onScheme = () => this.applyTheme();
+  private reportedSelection: LineRange | undefined;
   private reported: ChangePosition = { count: 0, current: null };
 
   constructor(options: Options) {
@@ -244,6 +253,14 @@ export class Sigil {
     state = state.update({ selection: { anchor: initialCursor(state) } }).state;
     this.view = new EditorView({ state, parent: options.parent });
     this.reportPosition();
+    this.reportSelection();
+  }
+
+  /** The inclusive, 1-based source line range of the main selection in the view. */
+  selection(): LineRange {
+    const { doc, selection } = this.view.state;
+    const { from, to } = selection.main;
+    return { start: doc.lineAt(from).number, end: doc.lineAt(to).number };
   }
 
   /** The document's text, with the line endings it was given with. */
@@ -479,6 +496,7 @@ export class Sigil {
       if (scroll) this.view.dispatch({ effects: scroll });
     }
     this.reportPosition();
+    this.reportSelection();
   }
 
   /** Tells the host where the cursor is among the changes, if that has changed since it was told. */
@@ -492,6 +510,15 @@ export class Sigil {
       return;
     this.reported = position;
     this.host.changePosition?.(position);
+  }
+
+  private reportSelection() {
+    if (!this.host.selection) return;
+    const { start, end } = this.selection();
+    const previous = this.reportedSelection;
+    if (previous?.start === start && previous.end === end) return;
+    this.reportedSelection = { start, end };
+    this.host.selection({ start, end });
   }
 
   /** What the working document is compared with: the index. */
@@ -549,7 +576,10 @@ export class Sigil {
       baseTheme(),
       this.theme.of(paletteTheme(this.palette())),
       this.measure.of(measureTheme(this.current.measure)),
-      EditorView.updateListener.of(() => this.reportPosition()),
+      EditorView.updateListener.of((update) => {
+        this.reportPosition();
+        if (update.selectionSet || update.docChanged) this.reportSelection();
+      }),
     ];
     if (working) {
       // The Staged view shows the index, which the user can't edit, and which isn't checked.

@@ -126,6 +126,7 @@ Math is written as GitHub writes it, and typeset by KaTeX.
 The host supplies everything outside the editor:
 
 * Document sync: the host sends the initial text and outside changes, and the component reports each edit (see Document sync).
+* `Host.selection` receives the main selection's inclusive, 1-based source line range on creation and whenever either endpoint changes lines, including after document edits. `Sigil.selection()` returns the current range as `{ start, end }`.
 * Spell-checking: the host is given text and returns misspelled ranges, and is told when the user adds a word.
 * Theme: the host says whether it is light or dark, which System follows. A host that says nothing leaves System to the page's `prefers-color-scheme`.
 * Changes: the host supplies the index text and `HEAD`'s text, and is given the new index text when the user stages or unstages a change.

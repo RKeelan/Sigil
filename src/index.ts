@@ -3,6 +3,7 @@ export {
   type ChangeView,
   defaultSettings,
   type Host,
+  type LineRange,
   type Options,
   type Settings,
   Sigil,

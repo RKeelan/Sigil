@@ -42,6 +42,8 @@ const editor = new Sigil({
     // How many changes are shown, and which of them, counted from one, the cursor is in, or
     // null, whenever either changes.
     changePosition({ count, current }) {},
+    // The main selection's inclusive, 1-based source line range, on creation and when it changes.
+    selection({ start, end }) {},
   },
   settings: {
     theme: "system",
@@ -61,6 +63,7 @@ editor.setHostTheme("dark"); // what the System theme follows
 editor.recheckSpelling(); // check the spelling again, as after the dictionary changes
 editor.nextChange(); // move the cursor to the next change, going round after the last
 editor.previousChange(); // or to the previous one
+editor.selection(); // { start, end }, as the host's selection callback is told
 editor.changePosition; // { count, current }, as the host's changePosition is told
 ```
 
