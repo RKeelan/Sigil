@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { blockKey } from "./changes/model.ts";
 import { applyChange, shownChanges } from "./changes/view.ts";
-import type { Host, Sigil, TextChange } from "./editor.ts";
+import type { Host, LineRange, Sigil, TextChange } from "./editor.ts";
 import { closeSigil, openSigil } from "./testing.ts";
 
 afterEach(closeSigil);
@@ -57,6 +57,62 @@ describe("text", () => {
     first.destroy();
     const sigil = openSigil("---\na: 1\n---\n\n# Title");
     expect(sigil.view.state.selection.main.head).toBe(13);
+  });
+});
+
+describe("selection", () => {
+  test("reports the initial cursor after front matter", () => {
+    const ranges: LineRange[] = [];
+    const sigil = openSigil("---\na: 1\n---\n\n# Title", {
+      host: { selection: (range) => ranges.push(range) },
+    });
+    expect(sigil.selection()).toEqual({ start: 4, end: 4 });
+    expect(ranges).toEqual([{ start: 4, end: 4 }]);
+  });
+
+  test("reports cursor moves between lines and deduplicates moves within a line", () => {
+    const ranges: LineRange[] = [];
+    const sigil = openSigil("one\ntwo", {
+      host: { selection: (range) => ranges.push(range) },
+    });
+    sigil.view.dispatch({ selection: { anchor: 4 } });
+    expect(sigil.selection()).toEqual({ start: 2, end: 2 });
+    sigil.view.dispatch({ selection: { anchor: 5 } });
+    expect(ranges).toEqual([
+      { start: 1, end: 1 },
+      { start: 2, end: 2 },
+    ]);
+  });
+
+  test("reports both endpoint lines of a backward selection", () => {
+    const ranges: LineRange[] = [];
+    const sigil = openSigil("one\ntwo", {
+      host: { selection: (range) => ranges.push(range) },
+    });
+    sigil.view.dispatch({ selection: { anchor: 4, head: 1 } });
+    expect(sigil.selection()).toEqual({ start: 1, end: 2 });
+    expect(ranges).toEqual([
+      { start: 1, end: 1 },
+      { start: 1, end: 2 },
+    ]);
+  });
+
+  test("reports line changes caused by edits and setText", () => {
+    const ranges: LineRange[] = [];
+    const sigil = openSigil("one", {
+      host: { selection: (range) => ranges.push(range) },
+    });
+    sigil.view.dispatch({ selection: { anchor: 2 } });
+    type(sigil, 0, "zero\n");
+    expect(sigil.selection()).toEqual({ start: 2, end: 2 });
+    sigil.setText("zero\none!");
+    sigil.setText("one!");
+    expect(sigil.selection()).toEqual({ start: 1, end: 1 });
+    expect(ranges).toEqual([
+      { start: 1, end: 1 },
+      { start: 2, end: 2 },
+      { start: 1, end: 1 },
+    ]);
   });
 });
 
