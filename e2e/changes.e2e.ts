@@ -354,3 +354,52 @@ test("a base number is centred beside its line's own number", async ({
     )
     .toEqual(pairs.map(([, base]) => ({ base, aligned: true })));
 });
+
+test("a change's buttons stay at the top of the view until the change's bottom scrolls past", async ({
+  demo,
+}) => {
+  await demo.open("basics");
+  const paragraphs = Array.from(
+    { length: 40 },
+    (_, i) => `Paragraph ${i + 1}.`,
+  );
+  const index = `${paragraphs.join("\n\n")}\n`;
+  const added = Array.from({ length: 150 }, (_, i) => `- Added ${i + 1}`);
+  await demo.setText(
+    index.replace("Paragraph 3.", `Paragraph 3.\n\n${added.join("\n")}`),
+    0,
+  );
+  await demo.page.evaluate((text) => {
+    window.sigil.editor.setChanges({ index: text });
+  }, index);
+  const stuck = demo.page.locator(".sg-actions-stuck .sg-action");
+  await expect(stuck).toHaveCount(0);
+  // Scroll well past the change's first row, further than CodeMirror keeps lines drawn above the
+  // view, so that the change's own buttons are gone.
+  const scrollTo = (text: string, offset: number) =>
+    demo.page.evaluate(
+      ([text, offset]) => {
+        const { view } = window.sigil.editor;
+        const at = view.state.doc.toString().indexOf(text);
+        view.scrollDOM.scrollTop = view.lineBlockAt(at).top + offset;
+      },
+      [text, offset] as const,
+    );
+  await scrollTo("- Added 1", 2000);
+  await expect(stuck).toBeInViewport();
+  const top = await demo.page.evaluate(
+    () => window.sigil.editor.view.scrollDOM.getBoundingClientRect().top,
+  );
+  const box = await stuck.boundingBox();
+  expect(Math.abs((box?.y ?? 0) - top)).toBeLessThan(8);
+  // Once the change's last row is above the view, its buttons go with it.
+  await scrollTo("Paragraph 5.", 0);
+  await expect(stuck).toHaveCount(0);
+  // The held buttons stage the change.
+  await scrollTo("- Added 1", 2000);
+  await stuck.click();
+  expect(await demo.page.evaluate(() => window.sigil.index)).toContain(
+    "- Added 150",
+  );
+  await expect(demo.page.locator(".sg-action")).toHaveCount(0);
+});

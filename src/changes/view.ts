@@ -12,6 +12,8 @@ import {
   Transaction,
 } from "@codemirror/state";
 import {
+  type BlockInfo,
+  BlockType,
   Decoration,
   type DecorationSet,
   EditorView,
@@ -19,6 +21,8 @@ import {
   gutter,
   gutterLineClass,
   gutterWidgetClass,
+  ViewPlugin,
+  type ViewUpdate,
   WidgetType,
 } from "@codemirror/view";
 import { keepFrontMatterOpen } from "../frontmatter.ts";
@@ -190,6 +194,29 @@ function buttons(action: ChangeAction) {
   ];
 }
 
+/** A change's buttons, which stage or unstage the change with the given key. */
+function actionGroup(view: EditorView, key: string): HTMLElement {
+  const doc = view.dom.ownerDocument;
+  const dom = doc.createElement("span");
+  dom.className = "sg-action-group";
+  dom.dataset.key = key;
+  for (const { className, text, label, next } of buttons(
+    view.state.facet(changeAction),
+  )) {
+    const button = dom.appendChild(doc.createElement("button"));
+    button.type = "button";
+    button.className = className;
+    button.textContent = text;
+    button.title = label;
+    // Acting on mousedown, with its default prevented, keeps the editor's selection.
+    button.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      applyChange(view, key, next);
+    });
+  }
+  return dom;
+}
+
 class ActionMarker extends GutterMarker {
   constructor(readonly key: string) {
     super();
@@ -200,24 +227,7 @@ class ActionMarker extends GutterMarker {
   }
 
   override toDOM(view: EditorView) {
-    const doc = view.dom.ownerDocument;
-    const dom = doc.createElement("span");
-    dom.className = "sg-action-group";
-    for (const { className, text, label, next } of buttons(
-      view.state.facet(changeAction),
-    )) {
-      const button = dom.appendChild(doc.createElement("button"));
-      button.type = "button";
-      button.className = className;
-      button.textContent = text;
-      button.title = label;
-      // Acting on mousedown, with its default prevented, keeps the editor's selection.
-      button.addEventListener("mousedown", (event) => {
-        event.preventDefault();
-        applyChange(view, this.key, next);
-      });
-    }
-    return dom;
+    return actionGroup(view, this.key);
   }
 }
 
@@ -632,6 +642,181 @@ function touchesLine(state: EditorState, number: number): boolean {
 }
 
 /**
+ * The top and bottom of a change's rows, from the top of the document, or null when none of its
+ * rows are laid out. A line out of the viewport has an estimated height, and lines taken out there
+ * aren't found, which matters only for a change far from the top of the view.
+ */
+export function changeExtent(
+  view: EditorView,
+  block: Block,
+): { top: number; bottom: number } | null {
+  const { doc } = view.state;
+  const { hunk } = block;
+  let top = Number.POSITIVE_INFINITY;
+  let bottom = Number.NEGATIVE_INFINITY;
+  const parts = (pos: number) => {
+    const line = view.lineBlockAt(pos);
+    return typeof line.type === "number" ? [line] : line.type;
+  };
+  const take = (part: BlockInfo) => {
+    top = Math.min(top, part.top);
+    bottom = Math.max(bottom, part.bottom);
+  };
+  // The lines put in run from the first to the last, so only those two need be looked at.
+  for (const n of hunk.toB > hunk.fromB ? [hunk.fromB, hunk.toB - 1] : []) {
+    const line = doc.line(n + 1);
+    for (const part of parts(line.from))
+      if (
+        part.type === BlockType.Text &&
+        part.from <= line.to &&
+        part.to >= line.from
+      )
+        take(part);
+  }
+  for (const removal of block.removals) {
+    const pos =
+      removal.at >= doc.lines ? doc.length : doc.line(removal.at + 1).from;
+    for (const part of parts(pos))
+      if (
+        part.widget instanceof RemovedLines &&
+        part.widget.from === removal.from
+      )
+        take(part);
+  }
+  return top <= bottom ? { top, bottom } : null;
+}
+
+/** Where a change's buttons are held at the top of the view, as `stickyPlace` works it out. */
+interface Stuck {
+  key: string;
+  /** The top of the buttons, from the top of the document. */
+  top: number;
+}
+
+/**
+ * Which change's buttons are held at the top of the view, and where, when the top of the view,
+ * `top` from the top of the document, cuts through a change. The buttons, `height` tall, stay at
+ * the top of the view until the change's bottom reaches them, and then go up with it.
+ */
+export function stickyPlace(
+  view: EditorView,
+  top: number,
+  height: number,
+): Stuck | null {
+  for (const block of shownChanges(view.state)) {
+    const extent = changeExtent(view, block);
+    if (!extent || extent.top >= top || extent.bottom <= top) continue;
+    return {
+      key: blockKey(block),
+      top: Math.max(extent.top, Math.min(top, extent.bottom - height)),
+    };
+  }
+  return null;
+}
+
+/**
+ * Holds the buttons of a change whose first row has gone above the top of the view at the top of
+ * the view, beside the change, until the change's bottom pushes them up and out of it. The buttons
+ * held are a copy, in a layer over the editor that is clipped to the scroller, and the change's own
+ * buttons are hidden meanwhile.
+ */
+const stickyActions = ViewPlugin.fromClass(
+  class {
+    readonly clip: HTMLElement;
+    group: HTMLElement | null = null;
+    key: string | null = null;
+    readonly onScroll = () => this.measure();
+
+    constructor(readonly view: EditorView) {
+      const doc = view.dom.ownerDocument;
+      this.clip = view.dom.appendChild(doc.createElement("div"));
+      this.clip.className = "sg-actions-stuck";
+      view.scrollDOM.addEventListener("scroll", this.onScroll);
+      this.measure();
+    }
+
+    update(update: ViewUpdate) {
+      if (
+        update.docChanged ||
+        update.viewportChanged ||
+        update.geometryChanged ||
+        update.startState.field(model) !== update.state.field(model)
+      )
+        this.measure();
+    }
+
+    measure() {
+      this.view.requestMeasure({
+        key: this,
+        read: (view) => {
+          const column = view.scrollDOM.querySelector(".sg-actions");
+          if (!column) return null;
+          const outer = view.dom.getBoundingClientRect();
+          const scroller = view.scrollDOM.getBoundingClientRect();
+          const sample = column.querySelector(".sg-action-group");
+          const height =
+            (sample?.getBoundingClientRect().height ?? 0) / view.scaleY;
+          const stuck = stickyPlace(
+            view,
+            (scroller.top - view.documentTop) / view.scaleY,
+            height,
+          );
+          if (!stuck) return null;
+          return {
+            stuck,
+            clip: {
+              top: (scroller.top - outer.top) / view.scaleY,
+              height: view.scrollDOM.clientHeight,
+            },
+            left:
+              (column.getBoundingClientRect().left - outer.left) / view.scaleX,
+            top: (view.documentTop - scroller.top) / view.scaleY + stuck.top,
+          };
+        },
+        write: (place, view) => {
+          const key = place?.stuck.key ?? null;
+          for (const group of view.scrollDOM.querySelectorAll<HTMLElement>(
+            ".sg-actions .sg-action-group",
+          ))
+            group.classList.toggle(
+              "sg-action-hidden",
+              group.dataset.key === key,
+            );
+          if (!place) {
+            this.clip.style.display = "none";
+            this.group?.remove();
+            this.group = null;
+            this.key = null;
+            return;
+          }
+          if (this.key !== key || !this.group) {
+            this.group?.remove();
+            this.group = this.clip.appendChild(
+              actionGroup(view, place.stuck.key),
+            );
+            this.key = key;
+          }
+          Object.assign(this.clip.style, {
+            display: "block",
+            top: `${place.clip.top}px`,
+            height: `${place.clip.height}px`,
+          });
+          Object.assign(this.group.style, {
+            left: `${place.left}px`,
+            top: `${place.top}px`,
+          });
+        },
+      });
+    }
+
+    destroy() {
+      this.view.scrollDOM.removeEventListener("scroll", this.onScroll);
+      this.clip.remove();
+    }
+  },
+);
+
+/**
  * Shows the differences between the base and the document in place. With `stage`, the document
  * is the working file and the base the index, and each change has Stage and Stage and Go To
  * Next, which stage it, or the part of it the selection takes. A staged change is in the index,
@@ -678,5 +863,6 @@ export function changesView(
           : null,
       initialSpacer: () => new ActionSpacer(),
     }),
+    stickyActions,
   ];
 }
