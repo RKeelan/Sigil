@@ -31,6 +31,7 @@ import {
 } from "./eol.ts";
 import { frontMatterFold, initialCursor } from "./frontmatter.ts";
 import { lineNumbers } from "./gutter.ts";
+import { goBack, goForward, jumpHistory } from "./jumps.ts";
 import { editingKeys } from "./keys/keymap.ts";
 import { markdownLanguage } from "./markdown/parser.ts";
 import { minimap } from "./minimap.ts";
@@ -301,6 +302,24 @@ export class Sigil {
   }
 
   /**
+   * Goes back to where the cursor was before its last jump, such as following an `#anchor` link,
+   * going to a change, Ctrl+End, or a click ten or more lines away, and scrolls it into view.
+   * Returns false, and does nothing, if there is nowhere to go back to, so that a host can go back
+   * in a history of its own instead.
+   */
+  back(): boolean {
+    return goBack(this.view);
+  }
+
+  /**
+   * Goes forward to where the cursor was before `back` took it away. Returns false, and does
+   * nothing, if there is nowhere to go forward to.
+   */
+  forward(): boolean {
+    return goForward(this.view);
+  }
+
+  /**
    * Replaces the document's text with the host's text at `version`, dropping any edits the host
    * hasn't confirmed. Only the part that differs is replaced, so the cursor and undo history
    * survive, and the change is not reported back to the host. A host that can say what changed
@@ -568,6 +587,7 @@ export class Sigil {
       frontMatterFold(),
       searchPanel(),
       editingKeys(),
+      jumpHistory(),
       bases_,
       this.snippetList.of(this.snippetExtension(view)),
       this.numbers.of(this.current.lineNumbers ? lineNumbers() : []),

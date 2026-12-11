@@ -1,4 +1,8 @@
 import {
+  cursorDocEnd,
+  cursorDocStart,
+  cursorPageDown,
+  cursorPageUp,
   defaultKeymap as codeMirrorKeymap,
   deleteLine,
   history,
@@ -15,6 +19,7 @@ import {
   keymap,
   ViewPlugin,
 } from "@codemirror/view";
+import { jumping } from "../jumps.ts";
 import { continueMarkup, nestItem, outdentItem } from "./lists.ts";
 
 /**
@@ -81,6 +86,12 @@ export const defaultKeymap: readonly KeyBinding[] = [
   { key: "Mod-z", run: undo, preventDefault: true },
   { key: "Mod-y", run: redo, preventDefault: true },
   { key: "Mod-Shift-z", run: redo, preventDefault: true },
+  // Going to either end of the document, or a page up or down, is a jump that Back returns from.
+  // Their Shift keys, which select, are CodeMirror's.
+  { key: "Mod-Home", mac: "Mod-ArrowUp", run: jumping(cursorDocStart) },
+  { key: "Mod-End", mac: "Mod-ArrowDown", run: jumping(cursorDocEnd) },
+  { key: "PageUp", run: jumping(cursorPageUp, true) },
+  { key: "PageDown", run: jumping(cursorPageDown, true) },
   ...historyKeymap,
   ...codeMirrorKeymap,
 ];

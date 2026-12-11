@@ -487,6 +487,7 @@ const findAsYouType = EditorState.transactionFilter.of((tr) => {
     {
       selection: EditorSelection.single(match.value.from, match.value.to),
       scrollIntoView: true,
+      userEvent: "select.search",
       sequential: true,
     },
   ];
