@@ -36,6 +36,7 @@ import { editingKeys } from "./keys/keymap.ts";
 import { markdownLanguage } from "./markdown/parser.ts";
 import { minimap } from "./minimap.ts";
 import { backgrounds } from "./render/backgrounds.ts";
+import { type CodeWrap, codeLayout } from "./render/codeWrap.ts";
 import { clickFollows, followLinks, openInBrowser } from "./render/links.ts";
 import {
   livePreview,
@@ -118,6 +119,13 @@ export interface Settings {
    */
   measure: number | null;
   /**
+   * How a code block's long lines are laid out: wrapped at the edge of the column (`margin`), in a
+   * block that grows past the column as far as the view's right edge and wraps there (`window`),
+   * or never wrapped, in a block as wide as its longest line (`none`). A fenced block can ask for
+   * its own with a `wrap=` word in its info string, as in `python wrap=none`.
+   */
+  codeWrap: CodeWrap;
+  /**
    * How much raw source the cursor reveals: the whole of each line it is on, or only the
    * constructs it touches. See docs/design.md for what counts as a construct.
    */
@@ -147,6 +155,7 @@ export const defaultSettings: Settings = {
   lineNumbers: true,
   minimap: true,
   measure: 90,
+  codeWrap: "margin",
   reveal: "construct",
   clickFollowsLinks: true,
   showChanges: true,
@@ -214,6 +223,7 @@ export class Sigil {
   private readonly minimapRail = new Compartment();
   private readonly linkClick = new Compartment();
   private readonly measure = new Compartment();
+  private readonly wrap = new Compartment();
   private readonly scope = new Compartment();
   private readonly changes = new Compartment();
   private readonly snippetList = new Compartment();
@@ -596,6 +606,7 @@ export class Sigil {
       baseTheme(),
       this.theme.of(paletteTheme(this.palette())),
       this.measure.of(measureTheme(this.current.measure)),
+      this.wrap.of(codeLayout(this.current.codeWrap)),
       EditorView.updateListener.of((update) => {
         this.reportPosition();
         if (update.selectionSet || update.docChanged) this.reportSelection();
@@ -623,6 +634,7 @@ export class Sigil {
       this.numbers.reconfigure(this.current.lineNumbers ? lineNumbers() : []),
       this.minimapRail.reconfigure(this.current.minimap ? minimap() : []),
       this.measure.reconfigure(measureTheme(this.current.measure)),
+      this.wrap.reconfigure(codeLayout(this.current.codeWrap)),
       this.scope.reconfigure(revealScope.of(this.current.reveal)),
       this.linkClick.reconfigure(
         clickFollows.of(this.current.clickFollowsLinks),

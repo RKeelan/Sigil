@@ -10,6 +10,7 @@ export {
   type TextChange,
 } from "./editor.ts";
 export type { ChangePosition } from "./changes/view.ts";
+export type { CodeWrap } from "./render/codeWrap.ts";
 export type { RevealScope } from "./render/preview.ts";
 export type { Snippet } from "./snippets.ts";
 export type { Misspelling } from "./spell.ts";

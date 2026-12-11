@@ -544,6 +544,11 @@ const lineRoom = ViewPlugin.define((view) => {
   };
 });
 
+/** The room to the right of the start of the editor's lines, or null before it is measured. */
+export function measuredRoom(state: EditorState): Room | null {
+  return state.field(hidden, false)?.room ?? null;
+}
+
 /** The lines left out of the view. */
 export function hiddenLines(state: EditorState): readonly HiddenLine[] {
   return state.field(hidden, false)?.lines ?? [];
