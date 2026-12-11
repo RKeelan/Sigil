@@ -49,6 +49,7 @@ const editor = new Sigil({
     theme: "system",
     lineNumbers: true,
     measure: 90, // characters a line, or null to fill the view
+    codeWrap: "margin", // or "window" or "none"; how code blocks lay out long lines
     reveal: "construct", // or "line"
     clickFollowsLinks: true, // or false to follow links on Ctrl+click and edit them on a click
     showChanges: true,

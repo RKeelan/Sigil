@@ -26,7 +26,7 @@ export function diagramColumn(): number {
 }
 
 /** The number of columns a line of code takes up, with tab stops four columns apart. */
-function columns(text: string): number {
+export function columns(text: string): number {
   let n = 0;
   for (const ch of text) n = ch === "\t" ? n + 4 - (n % 4) : n + 1;
   return n;

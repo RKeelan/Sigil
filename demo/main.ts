@@ -34,6 +34,7 @@ function control<T extends HTMLElement>(id: string): T {
 const parent = control<HTMLElement>("editor");
 const sampleSelect = control<HTMLSelectElement>("sample");
 const measureSelect = control<HTMLSelectElement>("measure");
+const codeWrapSelect = control<HTMLSelectElement>("code-wrap");
 const themeGroup = control<HTMLFieldSetElement>("theme");
 const revealGroup = control<HTMLFieldSetElement>("reveal");
 const viewGroup = control<HTMLFieldSetElement>("view");
@@ -178,6 +179,7 @@ function settings(): Settings {
     minimap: minimapToggle.checked,
     clickFollowsLinks: clickLinks.checked,
     measure: measureSelect.value ? Number(measureSelect.value) : null,
+    codeWrap: codeWrapSelect.value as Settings["codeWrap"],
     reveal: reveal(),
     showChanges: changes.checked,
     changeView: changeView(),
@@ -221,6 +223,7 @@ themeGroup.addEventListener("change", () => {
   editor.setSettings(settings());
 });
 measureSelect.addEventListener("change", () => editor.setSettings(settings()));
+codeWrapSelect.addEventListener("change", () => editor.setSettings(settings()));
 revealGroup.addEventListener("change", () => editor.setSettings(settings()));
 viewGroup.addEventListener("change", () => editor.setSettings(settings()));
 numbers.addEventListener("change", () => editor.setSettings(settings()));
