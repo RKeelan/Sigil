@@ -631,6 +631,25 @@ const styles = EditorView.theme({
     lineHeight: "1.3",
   },
   ".sg-action-spacer": { display: "inline-block" },
+  // The buttons of a change whose first row is above the top of the view are held at the top, in
+  // a layer over the scroller and clipped to it, in place of the change's own.
+  ".sg-action-hidden": { visibility: "hidden" },
+  ".sg-actions-stuck": {
+    display: "none",
+    position: "absolute",
+    left: "0",
+    right: "0",
+    overflow: "hidden",
+    pointerEvents: "none",
+    zIndex: "201",
+  },
+  ".sg-actions-stuck > .sg-action-group": {
+    position: "absolute",
+    // As the gutter's elements are padded (see .sg-actions .cm-gutterElement).
+    marginLeft: "0.3em",
+    backgroundColor: "var(--sg-bg)",
+    borderRadius: "3px",
+  },
   ".sg-action:hover, .sg-action-next:hover": {
     backgroundColor: "var(--sg-code-bg)",
   },
