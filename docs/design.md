@@ -51,6 +51,14 @@ The component knows nothing about its host. Its first host is a VS Code extensio
     * Ctrl+D deletes the line, and Ctrl+Shift+K selects the next occurrence of the selection.
     * Ctrl+; types an em dash, Ctrl+Shift+A types Æ, Ctrl+Shift+C types ¢, and Ctrl+Shift+D types °. In VS Code, Ctrl+Shift+C and Ctrl+Shift+D would otherwise open an external terminal and the Run and Debug view, but keys reach the page first and the editor keeps the keys it handles (see The VS Code host).
 
+## Back and Forward
+
+The component keeps a history of the cursor's jumps within the document, as a browser keeps one of pages and VS Code's text editor one of places, so that the user can go back to where they were reading or editing before a jump.
+
+* A jump is following an `#anchor` link, going to a change with Next Change, Previous Change or Stage and Go To Next, Ctrl+Home and Ctrl+End (Cmd+Up and Cmd+Down on a Mac), Page Up and Page Down, and a click or a match found that moves the cursor ten or more lines, as in VS Code's text editor. A run of Page Up or Page Down presses is one jump, from where the first started. Moving by arrow keys, typing, and a selection made by dragging are not jumps.
+* Each jump records where the selection was before it. `Sigil.back()` goes back to the last place recorded, and `Sigil.forward()` to where `back` went from, each scrolling the cursor to the middle of the view. A place on the cursor's own line is passed over. A new jump forgets the places `forward` would go to. Places move with the text as it is edited, and each direction keeps the last 50.
+* Both return false when there is nowhere to go, so that a host can go on into a history of its own, such as its history of documents. The component binds no keys to them: a host binds its own Back and Forward keys, which are the host's to choose.
+
 ## Appearance
 
 * Nothing animates. Nothing on screen moves as state changes, except where live preview reveals syntax at the cursor, which it can't avoid.
@@ -131,6 +139,7 @@ The host supplies everything outside the editor:
 * Theme: the host says whether it is light or dark, which System follows. A host that says nothing leaves System to the page's `prefers-color-scheme`.
 * Changes: the host supplies the index text and `HEAD`'s text, and is given the new index text when the user stages or unstages a change.
 * Links: the host is given each link the user follows, other than an `#anchor`, and opens it (see Links).
+* Back and Forward: the host calls `Sigil.back()` and `Sigil.forward()` from its own keys, and goes on into its own history when they return false (see Back and Forward).
 
 ## Document sync
 
@@ -189,6 +198,7 @@ The VS Code extension is a thin wrapper: a `CustomTextEditorProvider` that shows
 * Spell-checking runs `cspell-lib`, the engine Code Spell Checker is built on, in the extension host. It reads `cspell.json` files itself, and the extension passes in VS Code's `cSpell.*` settings (`cSpell.language`, `cSpell.import`, `cSpell.customDictionaries` with `${workspaceFolder}` resolved, `cSpell.userWords`) as overrides. "Add to dictionary" writes where Code Spell Checker would, so a word added in either editor is known to both.
 * The webview's content security policy allows scripts, styles and fonts from the extension's own files (`webview.cspSource`), so that a language's grammar, Mermaid or KaTeX can be loaded when a document first needs it, and KaTeX's fonts when math first uses them.
 * A webview can't navigate or open windows of its own, so the extension opens the links the user follows. It resolves a relative link against the document's URI and opens it in VS Code, as following a link in VS Code's text editor does, and opens a web or email link with `vscode.env.openExternal`.
+* VS Code's Go Back and Go Forward keys, Alt+Left and Alt+Right on Windows, and the mouse's back and forward buttons, go back and forward in the component's history first, and on into VS Code's when it has nowhere to go. VS Code's own history records only that the webview's tab was active, since it can't see the cursor in a webview, and has no API through which an extension could add places to it. The extension's page takes these keys before the editor does, since CodeMirror's keymap binds Alt+Left and Alt+Right to moves by syntax, and passes the mouse buttons on itself, since VS Code doesn't see clicks in a webview.
 * The extension reports VS Code's theme as light or dark, from the `vscode-light` and `vscode-dark` classes on the webview's body, so System follows VS Code, which can itself follow the operating system.
 
 ## Open questions

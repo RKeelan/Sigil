@@ -23,6 +23,7 @@ import {
 } from "@codemirror/view";
 import { keepFrontMatterOpen } from "../frontmatter.ts";
 import { baseLineNumbers } from "../gutter.ts";
+import { jumpFrom } from "../jumps.ts";
 import { frontMatterEnd, loadGrammars, parseText } from "../markdown/parser.ts";
 import { renderLines } from "../render/dom.ts";
 import { replacement } from "../replace.ts";
@@ -560,7 +561,10 @@ function changeStart(state: EditorState, block: Block): number {
 function moveTo(view: EditorView, pos: number) {
   view.dispatch({
     selection: { anchor: pos },
-    effects: EditorView.scrollIntoView(pos, { y: "center" }),
+    effects: [
+      jumpFrom(view.state),
+      EditorView.scrollIntoView(pos, { y: "center" }),
+    ],
   });
   view.focus();
 }

@@ -63,6 +63,8 @@ editor.setHostTheme("dark"); // what the System theme follows
 editor.recheckSpelling(); // check the spelling again, as after the dictionary changes
 editor.nextChange(); // move the cursor to the next change, going round after the last
 editor.previousChange(); // or to the previous one
+editor.back(); // go back to where the cursor was before its last jump; false if there is nowhere to go
+editor.forward(); // or forward again
 editor.selection(); // { start, end }, as the host's selection callback is told
 editor.changePosition; // { count, current }, as the host's changePosition is told
 ```

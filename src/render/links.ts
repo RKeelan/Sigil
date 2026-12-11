@@ -7,6 +7,7 @@ import {
 } from "@codemirror/state";
 import { EditorView, ViewPlugin } from "@codemirror/view";
 import type { SyntaxNode, Tree } from "@lezer/common";
+import { jumpFrom } from "../jumps.ts";
 import { setPointer } from "./reveal.ts";
 
 /** Whether the page runs on an Apple platform, where Cmd stands in for Ctrl. */
@@ -195,7 +196,10 @@ function goToAnchor(view: EditorView, anchor: string) {
   if (target === null) return;
   view.dispatch({
     selection: { anchor: target },
-    effects: EditorView.scrollIntoView(target, { y: "start", yMargin: 24 }),
+    effects: [
+      jumpFrom(view.state),
+      EditorView.scrollIntoView(target, { y: "start", yMargin: 24 }),
+    ],
   });
   view.focus();
 }
