@@ -56,8 +56,11 @@ export function codeWidth(
   const needed =
     Math.ceil(((longest + 1) * codeCharacterWidth + linePadding) * 10) / 10;
   if (needed <= room.column) return null;
+  // The room is measured to the nearest tenth of an em, which can be a little past the view's
+  // edge, so a block kept to the view stops a tenth short of it.
+  const edge = Math.round((room.view - 0.1) * 10) / 10;
   return mode === "window"
-    ? Math.max(room.column, Math.min(needed, room.view))
+    ? Math.max(room.column, Math.min(needed, edge))
     : needed;
 }
 
