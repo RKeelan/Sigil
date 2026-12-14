@@ -37,6 +37,7 @@ import { markdownLanguage } from "./markdown/parser.ts";
 import { minimap } from "./minimap.ts";
 import { backgrounds } from "./render/backgrounds.ts";
 import { type CodeWrap, codeLayout } from "./render/codeWrap.ts";
+import { wrapControl } from "./render/wrapControl.ts";
 import { clickFollows, followLinks, openInBrowser } from "./render/links.ts";
 import {
   livePreview,
@@ -607,6 +608,7 @@ export class Sigil {
       this.theme.of(paletteTheme(this.palette())),
       this.measure.of(measureTheme(this.current.measure)),
       this.wrap.of(codeLayout(this.current.codeWrap)),
+      wrapControl(),
       EditorView.updateListener.of((update) => {
         this.reportPosition();
         if (update.selectionSet || update.docChanged) this.reportSelection();

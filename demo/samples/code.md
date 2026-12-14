@@ -34,6 +34,12 @@ A long line in a block wraps like any other text:
 curl --silent --show-error --location --header "Accept: application/json" --header "User-Agent: demo" https://example.com/api/v1/things?limit=100&offset=200&sort=name
 ```
 
+A block can choose its own layout with a `wrap=` word after its language. This one says `wrap=none`, so its long line stays on one row and the view scrolls sideways. Point at the block, or put the cursor in it, and a Wrap button appears at its top right. Its menu sets the word: Margin wraps at the column's edge, Window lets the block grow to the edge of the window, None never wraps, and Default takes the word out, so the block follows the Code wrap setting above:
+
+```sh wrap=none
+curl --silent --show-error --location --header "Accept: application/json" --header "User-Agent: demo" https://example.com/api/v1/things?limit=100&offset=200&sort=name
+```
+
 - A block inside a list item:
 
   ```py

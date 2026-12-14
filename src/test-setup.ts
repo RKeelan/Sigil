@@ -1,4 +1,6 @@
+import { mock } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import type { MermaidConfig } from "mermaid";
 
 // The unit tests run against a DOM that has no layout: text has no size and nothing is painted.
 // What a browser has to be asked is left to the end-to-end tests, which drive the demo page.
@@ -16,3 +18,32 @@ document.addEventListener = ((type: string, ...rest: unknown[]) => {
   if (type !== "selectionchange")
     (listen as (type: string, ...rest: unknown[]) => void)(type, ...rest);
 }) as typeof document.addEventListener;
+
+/**
+ * What the stand-in for Mermaid has been asked to do: the settings it was given, the sources it
+ * drew, and the nonce of a style element made while it drew each one.
+ */
+export const mermaidCalls = {
+  configs: [] as MermaidConfig[],
+  sources: [] as string[],
+  nonces: [] as string[],
+};
+
+// Mermaid lays a diagram out on the page, which this DOM can't do, so a stand-in draws each
+// diagram as its source, and fails on one that starts with "bad". It is put in place here, before
+// any test file is loaded, because the editor loads Mermaid once and keeps it: a test that drew a
+// diagram before a test file put a stand-in in place would leave the real Mermaid to every test
+// after it.
+mock.module("mermaid", () => ({
+  default: {
+    initialize: (config: MermaidConfig) => mermaidCalls.configs.push(config),
+    render: async (id: string, source: string) => {
+      mermaidCalls.sources.push(source);
+      mermaidCalls.nonces.push(document.createElement("style").nonce ?? "");
+      if (source.startsWith("bad")) throw new Error("Parse error on line 1");
+      return {
+        svg: `<svg id="${id}" style="max-width: 100px;"><text>${source}</text></svg>`,
+      };
+    },
+  },
+}));

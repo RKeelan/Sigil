@@ -73,6 +73,25 @@ function blockWrap(node: SyntaxNode, state: EditorState): CodeWrap | null {
   return infoWrap(text) ?? state.facet(codeWrap);
 }
 
+/**
+ * The width, in ems of the text's size, that a code block's lines are laid out in, or null when
+ * they keep to the column or the room isn't measured yet.
+ */
+export function blockWidth(
+  node: SyntaxNode,
+  state: EditorState,
+  room: Room | null = measuredRoom(state),
+): number | null {
+  const mode = blockWrap(node, state);
+  if (mode === null) return null;
+  const { doc } = state;
+  const last = doc.lineAt(node.to).number;
+  let longest = 0;
+  for (let n = doc.lineAt(node.from).number; n <= last; n++)
+    longest = Math.max(longest, columns(doc.line(n).text));
+  return codeWidth(longest, mode, room);
+}
+
 function decorate(view: EditorView): DecorationSet {
   const { state } = view;
   const { doc } = state;
@@ -88,14 +107,11 @@ function decorate(view: EditorView): DecorationSet {
         if (ref.name !== "FencedCode" && ref.name !== "CodeBlock") return;
         if (done.has(ref.from)) return false;
         done.add(ref.from);
+        const width = blockWidth(ref.node, state, room);
+        if (width === null) return false;
         const mode = blockWrap(ref.node, state);
         const first = doc.lineAt(ref.from).number;
         const last = doc.lineAt(ref.to).number;
-        let longest = 0;
-        for (let n = first; n <= last; n++)
-          longest = Math.max(longest, columns(doc.line(n).text));
-        const width = mode && codeWidth(longest, mode, room);
-        if (width === null || width === undefined) return false;
         const style = `width: ${width}em; box-sizing: border-box;${
           mode === "none" ? " white-space: pre;" : ""
         }`;

@@ -304,6 +304,48 @@ const styles = EditorView.theme({
     cursor: "pointer",
   },
   ".sg-fold-open": { marginLeft: "1em" },
+  // The code wrap control, at the top right of a fenced block's first row, over the code. A block
+  // that grows past the column moves it in, to the column's edge.
+  ".sg-wrap-place": {
+    position: "absolute",
+    top: "0.2em",
+    right: "0",
+    zIndex: "2",
+    paddingRight: "0.4em",
+    lineHeight: "1",
+  },
+  ".sg-wrap": {
+    margin: "0",
+    padding: "0 0.5em",
+    font: "inherit",
+    fontFamily: mono,
+    fontSize: "0.75em",
+    lineHeight: "1.6",
+    whiteSpace: "nowrap",
+    color: "var(--sg-muted)",
+    backgroundColor: "var(--sg-surface)",
+    border: `1px solid ${rule}`,
+    borderRadius: "3px",
+    cursor: "pointer",
+  },
+  ".sg-wrap::after": { content: "attr(data-label)" },
+  ".sg-wrap:hover, .sg-wrap[aria-expanded=true]": { color: "var(--sg-fg)" },
+  ".sg-wrap:focus-visible": {
+    outline: "1px solid var(--sg-link)",
+    outlineOffset: "-1px",
+  },
+  ".sg-wrap-menu .sg-menu-item": {
+    display: "block",
+    position: "relative",
+    width: "100%",
+    paddingLeft: "1.8em",
+    textAlign: "left",
+  },
+  ".sg-wrap-menu .sg-menu-item[aria-checked=true]::before": {
+    content: '"✓"',
+    position: "absolute",
+    left: "0.6em",
+  },
 
   // Diagrams, which are drawn at their own size, centred in their part of the view, and scaled
   // down to fit. One drawn beside its source is placed to the right of its source's lines, and
