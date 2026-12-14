@@ -14,10 +14,9 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
-import { blockWidth, type CodeWrap, codeWrap, infoWrap } from "./codeWrap.ts";
+import { type CodeWrap, codeWrap, infoWrap } from "./codeWrap.ts";
 import { isDiagram } from "./diagram.ts";
-import type { Room } from "./diagram.ts";
-import { hiddenLines, measuredRoom } from "./hidden.ts";
+import { hiddenLines } from "./hidden.ts";
 import { isMathFence } from "./math.ts";
 
 /** The choices the control offers, in order. Null is the default, which `codeWrap` sets. */
@@ -106,22 +105,6 @@ export function setBlockWrap(
   return true;
 }
 
-/**
- * How far the view's right edge is inside a block wider than the view, in ems of the text's size,
- * so that the control stays in view: at the block's right edge, or the view's when the block
- * reaches past it.
- */
-function inset(
-  node: SyntaxNode,
-  state: EditorState,
-  room: Room | null,
-): number {
-  const width = room && blockWidth(node, state, room);
-  return room && width
-    ? Math.max(0, Math.round((width - room.view + 0.1) * 10) / 10)
-    : 0;
-}
-
 /** The block under the pointer, by its start, or null when it is over none. */
 const setHovered = StateEffect.define<number | null>();
 
@@ -133,8 +116,6 @@ class WrapButton extends WidgetType {
     readonly mode: CodeWrap | null,
     readonly fallback: CodeWrap,
     readonly open: boolean,
-    /** How far the view's right edge is inside the block's, in ems of the text's size. */
-    readonly inset: number,
   ) {
     super();
   }
@@ -143,8 +124,7 @@ class WrapButton extends WidgetType {
     return (
       this.mode === other.mode &&
       this.fallback === other.fallback &&
-      this.open === other.open &&
-      this.inset === other.inset
+      this.open === other.open
     );
   }
 
@@ -152,7 +132,6 @@ class WrapButton extends WidgetType {
     const doc = view.dom.ownerDocument;
     const place = doc.createElement("span");
     place.className = "sg-wrap-place";
-    if (this.inset > 0) place.style.right = `${this.inset}em`;
     const button = place.appendChild(doc.createElement("button"));
     button.type = "button";
     button.className = "sg-wrap";
@@ -227,7 +206,6 @@ class WrapControl {
       update.selectionSet ||
       update.viewportChanged ||
       update.startState.facet(codeWrap) !== update.state.facet(codeWrap) ||
-      measuredRoom(update.startState) !== measuredRoom(update.state) ||
       hiddenLines(update.startState) !== hiddenLines(update.state) ||
       syntaxTree(update.startState) !== syntaxTree(update.state)
     )
@@ -246,7 +224,6 @@ class WrapControl {
     }
     const hidden = new Set(hiddenLines(state).map((line) => line.from));
     const fallback = state.facet(codeWrap);
-    const room = measuredRoom(state);
     const out: Range<Decoration>[] = [];
     for (const node of blocks.values()) {
       // The control sits on the block's first row, which is its opening fence unless that is
@@ -258,7 +235,6 @@ class WrapControl {
         infoWrap(infoOf(state, node)),
         fallback,
         this.menuFor === node.from,
-        inset(node, state, room),
       );
       out.push(Decoration.widget({ widget, side: -1 }).range(line.from));
     }

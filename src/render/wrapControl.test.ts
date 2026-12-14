@@ -143,4 +143,63 @@ describe("the wrap control", () => {
       text.replace("```\nplain", "```wrap=window\nplain"),
     );
   });
+
+  test("is shown while the pointer is over a block", () => {
+    const sigil = openSigil(text);
+    const line = [
+      ...sigil.view.contentDOM.querySelectorAll<HTMLElement>(".cm-line"),
+    ].find((element) => element.textContent === "plain") as HTMLElement;
+    line.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+    expect(buttons(sigil)).toEqual(["Code wrap: Default (Margin)"]);
+    sigil.view.contentDOM.dispatchEvent(new MouseEvent("mouseleave"));
+    expect(buttons(sigil)).toEqual([]);
+  });
+
+  test("opened from the keyboard, moves through its menu with the arrows, Home and End, and closes with Escape", async () => {
+    const sigil = openSigil(text);
+    sigil.view.dispatch({ selection: { anchor: text.indexOf("x = 1") } });
+    const button = sigil.view.contentDOM.querySelector(
+      ".sg-wrap",
+    ) as HTMLElement;
+    // A click with no detail is one from the keyboard, which gives the menu the focus.
+    button.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    const menu = sigil.view.dom.querySelector(".sg-wrap-menu") as HTMLElement;
+    const focused = () => document.activeElement?.textContent;
+    expect(focused()).toBe("Default (Margin)");
+    const press = (key: string) =>
+      menu.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    press("ArrowDown");
+    expect(focused()).toBe("Margin");
+    press("ArrowUp");
+    press("ArrowUp");
+    expect(focused()).toBe("None");
+    press("Home");
+    expect(focused()).toBe("Default (Margin)");
+    press("End");
+    expect(focused()).toBe("None");
+    press("Escape");
+    expect(sigil.view.dom.querySelector(".sg-wrap-menu")).toBeNull();
+    expect(sigil.view.state.doc.toString()).toBe(text);
+  });
+
+  test("closes its menu on a click outside it, and on a second click of its button", async () => {
+    const sigil = openSigil(text);
+    sigil.view.dispatch({ selection: { anchor: text.indexOf("x = 1") } });
+    const button = () =>
+      sigil.view.contentDOM.querySelector(".sg-wrap") as HTMLElement;
+    const frame = () =>
+      new Promise((resolve) => requestAnimationFrame(resolve));
+    const menu = () => sigil.view.dom.querySelector(".sg-wrap-menu");
+    button().click();
+    await frame();
+    expect(menu()).not.toBeNull();
+    document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    expect(menu()).toBeNull();
+    button().click();
+    await frame();
+    expect(menu()).not.toBeNull();
+    button().click();
+    expect(menu()).toBeNull();
+  });
 });

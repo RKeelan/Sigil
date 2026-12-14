@@ -34,10 +34,11 @@ A long line in a block wraps like any other text:
 curl --silent --show-error --location --header "Accept: application/json" --header "User-Agent: demo" https://example.com/api/v1/things?limit=100&offset=200&sort=name
 ```
 
-A block can choose its own layout with a `wrap=` word after its language. This one says `wrap=none`, so its long line stays on one row and the view scrolls sideways. Point at the block, or put the cursor in it, and a Wrap button appears at its top right. Its menu sets the word: Margin wraps at the column's edge, Window lets the block grow to the edge of the window, None never wraps, and Default takes the word out, so the block follows the Code wrap setting above:
+A block can choose its own layout with a `wrap=` word after its language. This one says `wrap=none`, so its lines stay on one row each, and the block scrolls sideways within itself: drag its scroll bar, turn the mouse wheel with Shift held or swipe sideways over it, or move the cursor past its edge. Point at the block, or put the cursor in it, and a Wrap button appears at its top right. Its menu sets the word: Margin wraps at the column's edge, Window lets the block grow to the edge of the window, None never wraps, and Default takes the word out, so the block follows the Code wrap setting above:
 
 ```sh wrap=none
-curl --silent --show-error --location --header "Accept: application/json" --header "User-Agent: demo" https://example.com/api/v1/things?limit=100&offset=200&sort=name
+curl --silent --show-error --location --header "Accept: application/json" --header "User-Agent: demo" --header "Authorization: Bearer $TOKEN" --output things.json https://example.com/api/v1/things?limit=100&offset=200&sort=name
+jq --raw-output '.things[] | [.id, .name, .created_at] | @tsv' things.json
 ```
 
 - A block inside a list item:

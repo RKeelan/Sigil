@@ -894,11 +894,16 @@ function prefixes(
         TASK_GAP +
         src.measure(space, { bold: false, italic: false, code: false });
     }
+    // The text of a line of code in a block that scrolls sideways is moved left by the block's
+    // scroll, which its style sets.
+    const indent = `-${round(boxes + hang)}em`;
     out.push({
       kind: "line",
       at: line.from,
       cls: "sg-nested",
-      style: `padding-left: calc(var(--sg-pad) + ${round(pad + hang)}em); text-indent: -${round(boxes + hang)}em`,
+      style: `padding-left: calc(var(--sg-pad) + ${round(pad + hang)}em); text-indent: ${
+        mono.has(line.from) ? `calc(${indent} - var(--sg-scroll, 0px))` : indent
+      }`,
     });
   }
 }
