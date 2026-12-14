@@ -257,30 +257,21 @@ const scroller = ViewPlugin.fromClass(
               .paddingRight ?? "",
           );
           const left = view.contentDOM.getBoundingClientRect().left;
-          const right =
-            scroller.getBoundingClientRect().left +
-            (scroller.clientLeft + scroller.clientWidth - (padding || 0)) *
-              view.scaleX;
           return [
             ...scroller.querySelectorAll<HTMLElement>(":scope > .cm-layer"),
           ].map((layer) => {
             const box = layer.getBoundingClientRect();
             const scale = view.scaleX || 1;
+            // The layer and the lines move together as the view scrolls, so the distance between
+            // them holds whatever the view's scroll is when it is measured.
             return {
               layer,
-              width: `${(right - box.left) / scale}px`,
-              clip: `inset(-100000px 0 -100000px ${(left - box.left) / scale}px)`,
+              clip: `inset(-100000px ${padding || 0}px -100000px ${(left - box.left) / scale}px)`,
             };
           });
         },
         write: (layers, view) => {
-          for (const { layer, width, clip } of layers) {
-            // A layer reaches to the view's right edge and is cut off there, so that what it
-            // draws past the edge doesn't make the view scroll sideways.
-            layer.style.width = width;
-            layer.style.overflowX = "clip";
-            layer.style.clipPath = clip;
-          }
+          for (const { layer, clip } of layers) layer.style.clipPath = clip;
           for (const bar of view.contentDOM.querySelectorAll<HTMLElement>(
             ".sg-scrollbar",
           )) {
