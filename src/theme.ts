@@ -308,6 +308,11 @@ const styles = EditorView.theme({
     cursor: "pointer",
   },
   ".sg-fold-open": { marginLeft: "1em" },
+  // The layers drawn under and over the text, such as the selection, are as wide as the view and
+  // cut off at its edge, so that what they draw past it, such as the cursor at the end of a line
+  // scrolled out of view, doesn't make the view scroll sideways. Their width follows the view's
+  // without being measured.
+  ".cm-scroller > .cm-layer": { width: "100%", overflowX: "clip" },
   // A code block whose lines don't wrap, and are wider than it, moves the text of the lines
   // between its fences left by its scroll. A nested line's own style subtracts the scroll from the
   // indent that hangs its boxes in its padding.
