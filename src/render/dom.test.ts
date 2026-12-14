@@ -39,10 +39,10 @@ describe("renderLines", () => {
   test("renders a list item with its marker boxed and its text hung", () => {
     const [first, second] = html("- one\n  1. two");
     expect(first).toBe(
-      '<div class="sg-line sg-nested" style="padding-left: calc(var(--sg-pad) + 1.6em); text-indent: -1.6em;"><span class="sg-box sg-marker sg-bullet" aria-hidden="true">– </span>one</div>',
+      '<div class="sg-line sg-nested" style="padding-left: calc(var(--sg-pad) + 1.05em); text-indent: -1.05em;"><span class="sg-box sg-marker sg-bullet sg-flush" style="min-width: 1.05em;" aria-hidden="true">– </span>one</div>',
     );
     expect(second).toContain(
-      '<span class="sg-box" style="width: 1.6em;">  </span><span class="sg-box sg-marker sg-ordered">1. </span>two',
+      '<span class="sg-box" style="width: 1.05em;">  </span><span class="sg-box sg-marker sg-ordered" style="min-width: 1.6em;">1. </span>two',
     );
   });
 
@@ -117,9 +117,12 @@ test("every kind of widget has its element", () => {
   expect(widgetDOM({ type: "bar" }, document).className).toBe(
     "sg-box sg-quote",
   );
-  expect(widgetDOM({ type: "bullet", glyph: "•" }, document).textContent).toBe(
-    "• ",
-  );
+  expect(
+    widgetDOM(
+      { type: "bullet", glyph: "•", width: 1.6, flush: false },
+      document,
+    ).textContent,
+  ).toBe("• ");
   expect(
     widgetDOM({ type: "task", checked: true }, document).getAttribute(
       "aria-checked",

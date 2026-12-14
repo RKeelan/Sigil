@@ -367,6 +367,92 @@ test("bullets keep the difference between their markers", async ({ demo }) => {
   ]);
 });
 
+test("a top-level list's markers are flush with the text around it", async ({
+  demo,
+}) => {
+  await demo.open("basics");
+  const long = "wraps ".repeat(40);
+  await demo.setText(
+    `intro\n\n* star\n  + nested\n\n9. nine\n10. ten\n\n- ${long}\n\n> quoted\n>\n> 1. in quote\n\n- [ ] task\n  - [ ] subtask\n\n- [ ] ${long}\n`,
+    0,
+  );
+  // The left edges of the rows of the first text node that starts with `text`.
+  const rows = (text: string) =>
+    demo.page.evaluate((needle) => {
+      const walker = document.createTreeWalker(
+        document.querySelector(".cm-content") as Element,
+        NodeFilter.SHOW_TEXT,
+      );
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.textContent?.startsWith(needle)) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return [...range.getClientRects()].map((rect) => rect.left);
+      }
+      return [];
+    }, text);
+  const left = async (text: string) => (await rows(text))[0] ?? Number.NaN;
+  const margin = await left("intro");
+  for (const marker of ["• ", "9. ", "10. ", "– "])
+    expect(Math.abs((await left(marker)) - margin)).toBeLessThanOrEqual(1);
+  // The items' text follows the markers, lines up across a list, and wraps under itself.
+  expect(await left("star")).toBeGreaterThan(margin + 5);
+  expect(await left("nine")).toBe(await left("ten"));
+  const wrapped = await rows(long);
+  expect(wrapped.length).toBeGreaterThan(1);
+  for (const row of wrapped) expect(row).toBe(wrapped[0] as number);
+  // A nested item's marker is set in from its parent's text.
+  expect(await left("+ ")).toBeGreaterThan(await left("star"));
+  // In a quote, the text around the list is the quote's.
+  const quoted = await left("quoted");
+  expect(Math.abs((await left("1. ")) - quoted)).toBeLessThanOrEqual(1);
+  // A top-level task's box is flush, and a nested task's is set in from it.
+  const box = (n: number) =>
+    demo.page
+      .locator(".sg-task")
+      .nth(n)
+      .evaluate((element) => element.getBoundingClientRect().left);
+  expect(Math.abs((await box(0)) - margin)).toBeLessThanOrEqual(1);
+  expect(await box(1)).toBeGreaterThan((await box(0)) + 10);
+  // A task's rows hang under its text, past its box and the space after it.
+  const task = await rows(` ${long}`);
+  expect(task.length).toBeGreaterThan(1);
+  // The left edge of the task's text, past the space that follows its box.
+  const text = await demo.page.evaluate((needle) => {
+    const walker = document.createTreeWalker(
+      document.querySelector(".cm-content") as Element,
+      NodeFilter.SHOW_TEXT,
+    );
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent?.startsWith(needle)) continue;
+      const range = document.createRange();
+      range.setStart(node, 1);
+      range.setEnd(node, 2);
+      return range.getBoundingClientRect().left;
+    }
+    return Number.NaN;
+  }, ` ${long}`);
+  for (const row of task.slice(1))
+    expect(Math.abs(row - text)).toBeLessThanOrEqual(1);
+  // Its box as typed is flush too, while its marker is hidden.
+  const at = await demo.text().then((doc) => doc.indexOf("[ ] task"));
+  await demo.cursor(at + 3);
+  await expect(demo.line("task")).toHaveText("[ ] task");
+  expect(Math.abs((await left("[ ]")) - margin)).toBeLessThanOrEqual(1);
+  // A marker shown as typed is flush too, and its item's text stays where it was.
+  const star = await left("star");
+  await demo.reveal("Line");
+  await demo.cursorAfter("st");
+  await expect(demo.line("star")).toHaveText("* star");
+  expect(Math.abs((await left("* ")) - margin)).toBeLessThanOrEqual(1);
+  expect(await left("star")).toBe(star);
+  // A task's marker shown as typed is flush, and moves its box and text over by its own width.
+  await demo.cursorAfter("[ ] ta");
+  await expect(demo.line("task")).toHaveText("- [ ] task");
+  expect(Math.abs((await left("- ")) - margin)).toBeLessThanOrEqual(1);
+  expect(await left("[ ]")).toBeGreaterThan(margin);
+});
+
 test("the theme follows the browser's colour scheme unless it is set", async ({
   demo,
 }) => {

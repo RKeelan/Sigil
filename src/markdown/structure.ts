@@ -22,8 +22,8 @@ export interface Item {
 
 /** One part of what comes before a line's content. */
 type PrefixToken =
-  /** Indentation that puts the line inside `levels` enclosing list items. */
-  | { type: "indent"; from: number; to: number; levels: number }
+  /** Indentation that puts the line inside enclosing list items, outermost first. */
+  | { type: "indent"; from: number; to: number; items: Item[] }
   /** A `>` and the space after it. */
   | { type: "quote"; from: number; to: number }
   /** The edge of a fenced quote, which takes up no source text. */
@@ -122,10 +122,10 @@ export function linePrefix(
   // A line that stops short of the indentation or marks it is due is a lazy continuation of a
   // paragraph, and has nothing more before its content.
   let lazy = false;
-  let pending = 0;
+  let pending: Item[] = [];
   let pendingColumn = 0;
   const indent = () => {
-    if (!pending) return;
+    if (!pending.length) return;
     let end = pos;
     let col = columnAt(text, pos);
     while (end < text.length && col < pendingColumn) {
@@ -140,13 +140,13 @@ export function linePrefix(
         type: "indent",
         from: line.from + pos,
         to: line.from + end,
-        levels: pending,
+        items: pending,
       });
       pos = end;
     } else {
       lazy = true;
     }
-    pending = 0;
+    pending = [];
   };
   for (const node of chain) {
     if (node.name === "ListItem") {
@@ -159,11 +159,11 @@ export function linePrefix(
       lists++;
       if (lazy) continue;
       if (item.line !== line.from) {
-        pending++;
+        pending.push(item);
         pendingColumn = item.column;
         continue;
       }
-      if (pending) {
+      if (pending.length) {
         pendingColumn = item.markColumn;
         indent();
         lazy = false;

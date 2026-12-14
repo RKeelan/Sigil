@@ -1,7 +1,7 @@
 import type { Line, Text } from "@codemirror/state";
 import type { SyntaxNode, SyntaxNodeRef, Tree } from "@lezer/common";
 import { highlightTree } from "@lezer/highlight";
-import { type Item, linePrefix } from "../markdown/structure.ts";
+import { type Item, itemInfo, linePrefix } from "../markdown/structure.ts";
 import { codeHighlighter } from "./highlight.ts";
 import {
   autolinkHref,
@@ -15,6 +15,9 @@ import {
 export const INDENT = 1.6;
 /** The width a quote's bar takes up, in ems. */
 export const QUOTE = 1.2;
+/** The width of a task's box, and the room after it, in ems. */
+export const TASK = 0.9;
+export const TASK_GAP = 0.2;
 
 type Align = "left" | "center" | "right";
 
@@ -27,7 +30,8 @@ export interface Cell {
 
 /** A rendered stand-in for a piece of source text, as plain data. */
 export type WidgetSpec =
-  | { type: "bullet"; glyph: string }
+  /** A bullet, the width of its box in ems, and whether it is set at the box's left. */
+  | { type: "bullet"; glyph: string; width: number; flush: boolean }
   | { type: "task"; checked: boolean }
   | { type: "image"; src: string; alt: string }
   | { type: "rule" }
@@ -703,6 +707,65 @@ function table(
 
 const glyphs: Record<string, string> = { "*": "•", "-": "–", "+": "+" };
 
+/** The glyph a bullet's marker is drawn as. A task's box takes the place of its bullet. */
+function glyph(item: Item): string {
+  return item.task ? "" : (glyphs[item.marker] ?? item.marker);
+}
+
+/** Whether an item is in a list that isn't in another list, at the top of the document or a quote. */
+function topLevel(item: Item): boolean {
+  for (let node = item.node.parent?.parent; node; node = node.parent) {
+    if (node.name === "ListItem") return false;
+    if (node.name === "Blockquote" || node.name === "FencedQuote") break;
+  }
+  return true;
+}
+
+/**
+ * Works out the width of each list item's marker box, in ems. A nested item's box is `INDENT`
+ * wide, so each level of nesting steps in by the same amount. A top-level item's box is as wide
+ * as the widest marker in its list, drawn or as typed, so that its items' text lines up; its
+ * marker is set at the left of the box, flush with the text around the list.
+ */
+function markerWidths(src: Source, items: Map<number, Item | null>) {
+  const lists = new Map<number, number>();
+  const info = (node: SyntaxNode) => {
+    let item = items.get(node.from);
+    if (item === undefined) {
+      item = itemInfo(node, src.doc);
+      items.set(node.from, item);
+    }
+    return item;
+  };
+  // Numbers are set in tabular figures, which the canvas doesn't measure, so every digit is
+  // measured as a zero, which is as wide as any. A little more is allowed for the measurement to
+  // be off by.
+  const plain = { bold: false, italic: false, code: false };
+  const measure = (text: string) =>
+    src.measure(text.replace(/\d/g, "0").replace(/\t/g, "    "), plain);
+  const widest = (list: SyntaxNode) => {
+    let width = 0;
+    for (const node of list.getChildren("ListItem")) {
+      const item = info(node);
+      if (!item) continue;
+      const to = Math.max(item.contentFrom, item.markTo);
+      width = Math.max(width, measure(src.doc.sliceString(item.markFrom, to)));
+      if (!item.ordered) width = Math.max(width, measure(`${glyph(item)} `));
+    }
+    return Math.ceil((width + 0.05) * 100) / 100;
+  };
+  return (item: Item): number => {
+    const list = item.node.parent;
+    if (!list || !topLevel(item)) return INDENT;
+    let width = lists.get(list.from);
+    if (width === undefined) {
+      width = widest(list);
+      lists.set(list.from, width);
+    }
+    return width;
+  };
+}
+
 /**
  * Lays out what comes before each line's content: quote marks, indentation and list markers.
  * Each goes in a box of fixed width, and the line is padded so that wrapped rows hang under the
@@ -719,6 +782,10 @@ function prefixes(
 ) {
   const { doc } = src;
   const items = new Map<number, Item | null>();
+  const width = markerWidths(src, items);
+  // A top-level task's box is drawn flush with the text around its list, so its marker's box has
+  // no width until the marker is shown.
+  const drawn = (item: Item) => (item.task && topLevel(item) ? 0 : width(item));
   for (let n = first.number; n <= last.number; n++) {
     const line = doc.line(n);
     // Monospaced lines carry the font on their content, for the reason headings do.
@@ -737,18 +804,24 @@ function prefixes(
       continue;
     }
     let boxes = 0;
+    let marker: { item: Item; box: number } | null = null;
     for (const token of prefix.tokens) {
       switch (token.type) {
-        case "indent":
-          boxes += token.levels * INDENT;
+        case "indent": {
+          const indent = token.items.reduce(
+            (sum, item) => sum + drawn(item),
+            0,
+          );
+          boxes += indent;
           out.push({
             kind: "mark",
             from: token.from,
             to: token.to,
             cls: "sg-box",
-            attrs: { style: `width: ${round(token.levels * INDENT)}em` },
+            attrs: { style: `width: ${round(indent)}em` },
           });
           break;
+        }
         case "quote":
           boxes += QUOTE;
           out.push({
@@ -770,16 +843,19 @@ function prefixes(
           });
           break;
         case "marker": {
-          boxes += INDENT;
           const { item } = token;
-          if (item.ordered || reveal(token.from, token.to)) {
+          const shown = item.ordered || reveal(token.from, token.to);
+          const box = shown ? width(item) : drawn(item);
+          const flush = topLevel(item);
+          boxes += box;
+          marker = { item, box };
+          if (shown) {
             out.push({
               kind: "mark",
               from: token.from,
               to: token.to,
-              cls: item.ordered
-                ? "sg-box sg-marker sg-ordered"
-                : "sg-box sg-marker",
+              cls: `sg-box sg-marker${item.ordered ? " sg-ordered" : ""}${flush ? " sg-flush" : ""}`,
+              attrs: { style: `min-width: ${round(box)}em` },
             });
           } else {
             // A bullet's glyph takes the place of the whole box, marker and space, because a
@@ -790,7 +866,9 @@ function prefixes(
               to: token.to,
               spec: {
                 type: "bullet",
-                glyph: item.task ? "" : (glyphs[item.marker] ?? item.marker),
+                glyph: glyph(item),
+                width: round(box),
+                flush,
               },
             });
           }
@@ -799,12 +877,28 @@ function prefixes(
       }
     }
     if (mono.has(line.from)) monospace(prefix.contentFrom);
-    const pad = prefix.lists * INDENT + prefix.quotes * QUOTE;
+    let pad = prefix.quotes * QUOTE;
+    for (const node of prefix.chain) {
+      const item = node.name === "ListItem" ? items.get(node.from) : null;
+      if (item) pad += item === marker?.item ? marker.box : drawn(item);
+    }
+    // The rows a top-level task wraps onto hang under its text, past its box and the space after
+    // it, as the rows of any other item do.
+    let hang = 0;
+    const task = marker?.item.task;
+    if (task && marker && topLevel(marker.item)) {
+      const space =
+        /^[ \t]*/.exec(doc.sliceString(task.to, line.to))?.[0] ?? "";
+      hang =
+        TASK +
+        TASK_GAP +
+        src.measure(space, { bold: false, italic: false, code: false });
+    }
     out.push({
       kind: "line",
       at: line.from,
       cls: "sg-nested",
-      style: `padding-left: calc(var(--sg-pad) + ${round(pad)}em); text-indent: -${round(boxes)}em`,
+      style: `padding-left: calc(var(--sg-pad) + ${round(pad + hang)}em); text-indent: -${round(boxes + hang)}em`,
     });
   }
 }
