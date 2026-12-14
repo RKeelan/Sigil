@@ -4,6 +4,7 @@ import {
   type EditorState,
   type Extension,
   Facet,
+  Prec,
   type Range,
   RangeSet,
   StateEffect,
@@ -180,14 +181,23 @@ class ChangeClass extends GutterMarker {
 const addedGutterClass = new ChangeClass("sg-gutter-added");
 const removedGutterClass = new ChangeClass("sg-gutter-removed");
 
-/** A change's buttons: Stage, and Stage and Go To Next, which shows an arrow, or their Unstage twins. */
+/**
+ * A change's buttons: Stage, drawn as a plus as in VS Code's Source Control view, and Stage and Go
+ * To Next, drawn as a plus and an arrow, or their Unstage twins, drawn with a minus.
+ */
 function buttons(action: ChangeAction) {
   const name = action === "stage" ? "Stage" : "Unstage";
+  const symbol = action === "stage" ? "+" : "−";
   return [
-    { className: "sg-action", text: name, label: name, next: false },
+    {
+      className: "sg-action",
+      text: symbol,
+      label: name,
+      next: false,
+    },
     {
       className: "sg-action-next",
-      text: "↓",
+      text: `${symbol}↓`,
       label: `${name} and Go To Next`,
       next: true,
     },
@@ -208,6 +218,7 @@ function actionGroup(view: EditorView, key: string): HTMLElement {
     button.className = className;
     button.textContent = text;
     button.title = label;
+    button.setAttribute("aria-label", label);
     // Acting on mousedown, with its default prevented, keeps the editor's selection.
     button.addEventListener("mousedown", (event) => {
       event.preventDefault();
@@ -853,16 +864,19 @@ export function changesView(
             : null,
       };
     }),
-    gutter({
-      class: "sg-actions",
-      side: "after",
-      markers: (view) => view.state.field(model)?.actions ?? RangeSet.empty,
-      widgetMarker: (_view, widget) =>
-        widget instanceof RemovedLines && widget.key !== null
-          ? new ActionMarker(widget.key)
-          : null,
-      initialSpacer: () => new ActionSpacer(),
-    }),
+    // The buttons' column is the first of the gutters before the text, left of the line numbers,
+    // where text never reaches.
+    Prec.high(
+      gutter({
+        class: "sg-actions",
+        markers: (view) => view.state.field(model)?.actions ?? RangeSet.empty,
+        widgetMarker: (_view, widget) =>
+          widget instanceof RemovedLines && widget.key !== null
+            ? new ActionMarker(widget.key)
+            : null,
+        initialSpacer: () => new ActionSpacer(),
+      }),
+    ),
     stickyActions,
   ];
 }

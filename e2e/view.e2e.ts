@@ -12,15 +12,16 @@ test("lines are numbered by source line, once per line", async ({ demo }) => {
   expect(paragraph?.height).toBeGreaterThan((title?.height ?? 0) * 2);
 });
 
-test("the gutter is three digits wide, widens, and never narrows", async ({
+test("the gutter is as wide as the longest line number, widens, and never narrows", async ({
   demo,
 }) => {
-  await demo.open("basics");
+  // The sample has fewer than ten lines, and the gutter has never had to be wider.
+  await demo.open("new-file");
   await demo.setText("one\ntwo");
   const gutter = demo.page.locator(".sg-numbers");
   const narrow = (await gutter.boundingBox())?.width ?? 0;
   const spacer = demo.page.locator(".sg-numbers .cm-gutterElement").first();
-  await expect(spacer).toHaveText("000");
+  await expect(spacer).toHaveText("0");
   await demo.setText(`${"line\n".repeat(1200)}end`);
   await expect(spacer).toHaveText("0000");
   const wide = (await gutter.boundingBox())?.width ?? 0;
@@ -113,9 +114,7 @@ test("text is set at 90 characters a line, centred in the view", async ({
   const { width, inner, left, right } = await demo.page.evaluate(() => {
     const view = document.querySelector(".cm-scroller") as HTMLElement;
     const gutter = document.querySelector(".cm-gutters-before") as HTMLElement;
-    // The gutter of Stage buttons follows the text, when there is one.
-    const last = (document.querySelector(".cm-gutters-after") ??
-      document.querySelector(".cm-content")) as HTMLElement;
+    const last = document.querySelector(".cm-content") as HTMLElement;
     const box = view.getBoundingClientRect();
     return {
       width: box.width,

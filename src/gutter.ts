@@ -114,11 +114,11 @@ class RemovedNumbersMarker extends GutterMarker {
 }
 
 /**
- * How many digits the gutter has room for: at least three, and as many as the longest line
- * number the document has had, so that the gutter widens when it must and never narrows.
+ * How many digits the gutter has room for: as many as the longest line number the document has
+ * had, so that the gutter widens when it must and never narrows.
  */
 const digits = StateField.define<number>({
-  create: (state) => Math.max(3, String(state.doc.lines).length),
+  create: (state) => String(state.doc.lines).length,
   update: (value, tr) => Math.max(value, String(tr.state.doc.lines).length),
 });
 
@@ -129,12 +129,12 @@ const digits = StateField.define<number>({
 const baseDigits = StateField.define<number>({
   create: (state) => {
     const base = state.field(activeBase);
-    return base ? Math.max(3, String(base.lines).length) : 0;
+    return base ? String(base.lines).length : 0;
   },
   update(value, tr) {
     const base = tr.state.field(activeBase);
     if (!base) return 0;
-    return Math.max(value, 3, String(base.lines).length);
+    return Math.max(value, String(base.lines).length);
   },
 });
 

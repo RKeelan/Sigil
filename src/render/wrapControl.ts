@@ -107,9 +107,9 @@ export function setBlockWrap(
 }
 
 /**
- * How far the column's right edge is inside a block that grows past it, in ems of the text's
- * size, so that the control stays at the column's edge, clear of the gutter of Stage buttons and
- * in view when the block is wider than the view.
+ * How far the view's right edge is inside a block wider than the view, in ems of the text's size,
+ * so that the control stays in view: at the block's right edge, or the view's when the block
+ * reaches past it.
  */
 function inset(
   node: SyntaxNode,
@@ -118,7 +118,7 @@ function inset(
 ): number {
   const width = room && blockWidth(node, state, room);
   return room && width
-    ? Math.max(0, Math.round((width - room.column) * 10) / 10)
+    ? Math.max(0, Math.round((width - room.view + 0.1) * 10) / 10)
     : 0;
 }
 
@@ -133,7 +133,7 @@ class WrapButton extends WidgetType {
     readonly mode: CodeWrap | null,
     readonly fallback: CodeWrap,
     readonly open: boolean,
-    /** How far the column's right edge is inside the block's, in ems of the text's size. */
+    /** How far the view's right edge is inside the block's, in ems of the text's size. */
     readonly inset: number,
   ) {
     super();

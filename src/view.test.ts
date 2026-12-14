@@ -243,8 +243,8 @@ describe("line numbers", () => {
       (number) => number.textContent,
     );
 
-  test("number source lines, after a spacer three digits wide", () => {
-    expect(numbers(openSigil("a\nb\nc"))).toEqual(["000", "1", "2", "3"]);
+  test("number source lines, after a spacer as wide as the longest number", () => {
+    expect(numbers(openSigil("a\nb\nc"))).toEqual(["0", "1", "2", "3"]);
   });
 
   test("skip the lines of syntax that are left out", () => {
@@ -427,14 +427,21 @@ describe("changes", () => {
     const sigil = review({ setIndex: (value) => indexes.push(value) });
     const labels = () =>
       [...sigil.view.dom.querySelectorAll(".sg-actions .sg-action")].map(
-        (button) => button.textContent,
+        (button) => [button.textContent, button.getAttribute("aria-label")],
       );
-    expect(labels()).toEqual(["Stage", "Stage", "Stage"]);
+    expect(labels()).toEqual([
+      ["+", "Stage"],
+      ["+", "Stage"],
+      ["+", "Stage"],
+    ]);
     mousedown(sigil.view.dom.querySelector(".sg-action"));
     expect(indexes).toEqual([
       "one\ntwo more words here to keep\nmiddle\nthree\nfour\n",
     ]);
-    expect(labels()).toEqual(["Stage", "Stage"]);
+    expect(labels()).toEqual([
+      ["+", "Stage"],
+      ["+", "Stage"],
+    ]);
   });
 
   test("gives each change a button that stages it and goes to the next", () => {
@@ -442,7 +449,9 @@ describe("changes", () => {
     const sigil = review({ setIndex: (value) => indexes.push(value) });
     const next = () =>
       sigil.view.dom.querySelector(".sg-actions .sg-action-next");
+    expect(next()?.textContent).toBe("+↓");
     expect(next()?.getAttribute("title")).toBe("Stage and Go To Next");
+    expect(next()?.getAttribute("aria-label")).toBe("Stage and Go To Next");
     expect(count(sigil, ".sg-actions .sg-action-next")).toBe(3);
     const cursor = () => sigil.view.state.selection.main.head;
     mousedown(next());
@@ -566,9 +575,17 @@ describe("staged view", () => {
     expect(sigil.view.state.doc.toString()).toBe("a\nx\ny\nz\n");
     expect(sigil.view.state.readOnly).toBe(true);
     expect(shownChanges(sigil.view.state).map(blockKey)).toEqual(["1:2:1:3"]);
-    expect(sigil.view.dom.querySelector(".sg-action")?.textContent).toBe(
-      "Unstage",
+    const unstage = sigil.view.dom.querySelector(".sg-action");
+    expect(unstage?.textContent).toBe("−");
+    expect(unstage?.getAttribute("aria-label")).toBe("Unstage");
+    expect(sigil.view.dom.querySelector(".sg-action-next")?.textContent).toBe(
+      "−↓",
     );
+    expect(
+      sigil.view.dom
+        .querySelector(".sg-action-next")
+        ?.getAttribute("aria-label"),
+    ).toBe("Unstage and Go To Next");
     expect(sigil.text).toBe(text);
   });
 
