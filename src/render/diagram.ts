@@ -39,10 +39,7 @@ export function columns(text: string): number {
 export interface Room {
   /** Where the lines end: the right edge of the text's column. */
   column: number;
-  /**
-   * Where the room in the view ends: its right edge, short of the minimap and the scroll bar.
-   * The gutter of Stage buttons after the column is in this room (see `diagramPlace`).
-   */
+  /** Where the room in the view ends: its right edge, short of the minimap and the scroll bar. */
   view: number;
 }
 
@@ -60,12 +57,6 @@ export interface Place {
  * both and it is drawn below. The source keeps as much of the column as its longest line needs,
  * with a column to spare for the cursor, and the diagram takes the rest of the column and the
  * margin to its right, as far as the view's room goes. It needs at least `diagramColumn()`.
- *
- * The diagram passes under the gutter of Stage buttons after the column. That gutter is as wide
- * as its widest buttons whether or not any are shown, which at the default measure is most of the
- * margin, and beside a diagram's block it can hold buttons only for changes in the block itself.
- * The gutter has no background, so the diagram shows through it, and its buttons stay above the
- * diagram, where they can be clicked.
  */
 export function diagramPlace(
   lines: readonly string[],

@@ -167,7 +167,7 @@ test("reaches past the column into the margin, short of the minimap, at the defa
   expect(holder.x + holder.width).toBeLessThanOrEqual(minimap.x + 1);
 });
 
-test("keeps the Stage buttons beside a diagram's block above the diagram, where they take a click", async ({
+test("puts the Stage buttons of a diagram's block left of the line numbers, clear of the diagram", async ({
   demo,
 }) => {
   await demo.open("basics");
@@ -176,14 +176,14 @@ test("keeps the Stage buttons beside a diagram's block above the diagram, where 
   await expect(demo.page.locator(".sg-diagram-beside")).toHaveCount(1);
   const stage = demo.page.locator(".sg-action").first();
   await expect(stage).toBeVisible();
-  // The button is over the diagram's part of the view, and nothing covers it.
   const box = await stage.boundingBox();
+  const numbers = await demo.page.locator(".sg-numbers").boundingBox();
   const holder = await demo.page
     .locator(".sg-diagram-beside .sg-drawing")
     .boundingBox();
-  if (!box || !holder) throw new Error("Not on the page.");
-  expect(box.x).toBeGreaterThan(holder.x);
-  expect(box.x + box.width).toBeLessThan(holder.x + holder.width);
+  if (!box || !numbers || !holder) throw new Error("Not on the page.");
+  expect(box.x + box.width).toBeLessThanOrEqual(numbers.x);
+  expect(box.x + box.width).toBeLessThan(holder.x);
   await stage.click();
   await expect
     .poll(() => demo.page.evaluate(() => window.sigil.index))

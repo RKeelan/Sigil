@@ -103,18 +103,48 @@ test("the control's menu works from the keyboard", async ({ demo }) => {
   );
 });
 
-test("the control of a block that grows past the column stays at the column's edge", async ({
+/** The control's right edge, and the right edges of the block's long line and of the view. */
+async function edges(demo: DemoPage, info: string) {
+  await demo.open("basics");
+  await demo.setText(text.replace("```python", `\`\`\`python ${info}`), 0);
+  // Hovering a line by its locator would scroll its middle, past the view's edge, into view.
+  const row = await demo.line("y = 1").boundingBox();
+  if (!row) throw new Error("The line isn't laid out.");
+  await demo.page.mouse.move(row.x + 10, row.y + row.height / 2);
+  const button = demo.page.getByRole("button", { name: /^Code wrap/ });
+  await expect(button).toBeVisible();
+  // The block is laid out again once the view's room is measured.
+  await expect
+    .poll(async () => (await demo.line("x = word").boundingBox())?.width)
+    .toBeGreaterThan(
+      ((await demo.page.locator(".cm-content").boundingBox())?.width ?? 0) + 20,
+    );
+  const box = await button.boundingBox();
+  const line = await demo.line("x = word").boundingBox();
+  const view = await demo.page.evaluate(() => {
+    const scroller = document.querySelector(".cm-scroller") as HTMLElement;
+    const padding = Number.parseFloat(getComputedStyle(scroller).paddingRight);
+    return (
+      scroller.getBoundingClientRect().left + scroller.clientWidth - padding
+    );
+  });
+  if (!box || !line) throw new Error("The control or the line isn't laid out.");
+  return { control: box.x + box.width, line: line.x + line.width, view };
+}
+
+test("the control of a block that grows past the column stays at the block's right edge", async ({
   demo,
 }) => {
-  await demo.open("basics");
-  await demo.setText(text.replace("```python", "```python wrap=none"), 0);
-  await demo.line("y = 1").hover();
-  const button = demo.page.getByRole("button", { name: "Code wrap: None" });
-  await expect(button).toBeVisible();
-  const content = await demo.page.locator(".cm-content").boundingBox();
-  const box = await button.boundingBox();
-  if (!content || !box)
-    throw new Error("The column or the control isn't laid out.");
-  expect(box.x + box.width).toBeLessThanOrEqual(content.x + content.width);
-  expect(box.x + box.width).toBeGreaterThan(content.x + content.width - 40);
+  const { control, line } = await edges(demo, "wrap=window");
+  expect(control).toBeLessThanOrEqual(line);
+  expect(control).toBeGreaterThan(line - 20);
+});
+
+test("the control of a block wider than the view stays in view", async ({
+  demo,
+}) => {
+  const { control, line, view } = await edges(demo, "wrap=none");
+  expect(line).toBeGreaterThan(view);
+  expect(control).toBeLessThanOrEqual(view);
+  expect(control).toBeGreaterThan(view - 20);
 });

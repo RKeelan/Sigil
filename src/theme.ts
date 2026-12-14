@@ -156,8 +156,11 @@ const styles = EditorView.theme({
     color: "var(--sg-faint)",
     border: "none",
   },
+  // Text scrolled sideways passes under the gutters, which also cover the margin to their left,
+  // so that the text shows only to the right of them.
   ".cm-gutters.cm-gutters-before": {
     paddingRight: "4px",
+    boxShadow: "-50vw 0 0 50vw var(--sg-bg)",
     backgroundImage: marginRule,
     backgroundSize: "4px 100%",
     backgroundPosition: "right top",
@@ -174,13 +177,13 @@ const styles = EditorView.theme({
   // A number is moved to the middle of its line's first row, without moving anything else.
   ".sg-number, .sg-base-number": { position: "relative" },
   ".sg-base-numbers .cm-gutterElement": {
-    padding: "0 0.35em 0 0.9em",
+    padding: "0 0.35em 0 0.25em",
     textAlign: "right",
     boxSizing: "border-box",
     minWidth: "100%",
   },
   ".sg-numbers .cm-gutterElement": {
-    padding: "0 0.75em 0 0.9em",
+    padding: "0 0.75em 0 0.25em",
     textAlign: "right",
     boxSizing: "border-box",
     minWidth: "100%",
@@ -305,7 +308,7 @@ const styles = EditorView.theme({
   },
   ".sg-fold-open": { marginLeft: "1em" },
   // The code wrap control, at the top right of a fenced block's first row, over the code. A block
-  // that grows past the column moves it in, to the column's edge.
+  // wider than the view moves it in, to the view's edge.
   ".sg-wrap-place": {
     position: "absolute",
     top: "0.2em",
@@ -655,22 +658,18 @@ const styles = EditorView.theme({
     backgroundImage:
       "linear-gradient(var(--sg-removed-bar), var(--sg-removed-bar))",
   },
-  // A diagram drawn beside its source can reach under the gutter of buttons after the column, so
-  // the gutter has no background, and only its buttons take the pointer.
-  ".cm-gutters.cm-gutters-after": {
-    backgroundColor: "transparent",
-    pointerEvents: "none",
-  },
-  ".sg-actions .cm-gutterElement": { padding: "0 0.6em 0 0.3em" },
+  // The buttons' column is the first of the gutters, left of the line numbers.
+  ".sg-actions .cm-gutterElement": { padding: "0 0.2em 0 0.6em" },
   ".sg-action-group": {
     display: "inline-flex",
-    gap: "0.3em",
-    pointerEvents: "auto",
+    gap: "0.2em",
   },
   ".sg-action, .sg-action-next, .sg-action-spacer": {
-    padding: "0.1em 0.5em",
+    minWidth: "1.8em",
+    padding: "0.1em 0.3em",
     border: `1px solid ${rule}`,
     lineHeight: "1.3",
+    textAlign: "center",
   },
   ".sg-action-spacer": { display: "inline-block" },
   // The buttons of a change whose first row is above the top of the view are held at the top, in
@@ -688,7 +687,8 @@ const styles = EditorView.theme({
   ".sg-actions-stuck > .sg-action-group": {
     position: "absolute",
     // As the gutter's elements are padded (see .sg-actions .cm-gutterElement).
-    marginLeft: "0.3em",
+    marginLeft: "0.6em",
+    pointerEvents: "auto",
     backgroundColor: "var(--sg-bg)",
     borderRadius: "3px",
   },
@@ -764,19 +764,16 @@ export function proseWidth(characters: number): number {
  */
 export function measureTheme(measure: number | null): Extension {
   if (measure === null) return [];
-  // The free space beside the column goes to auto margins on the outermost of the gutters and
-  // the content, whichever of them are there.
+  // The free space beside the column goes to auto margins: on its left, on the gutters, or on the
+  // content when there are none, and on its right, on the content.
   return EditorView.theme({
     ".cm-content": {
       maxWidth: `${proseWidth(measure)}em`,
+      marginRight: "auto",
     },
     ".cm-gutters.cm-gutters-before": { marginLeft: "auto" },
-    ".cm-gutters.cm-gutters-after": { marginRight: "auto" },
     ".cm-scroller:not(:has(> .cm-gutters-before)) > .cm-content": {
       marginLeft: "auto",
-    },
-    ".cm-scroller:not(:has(> .cm-gutters-after)) > .cm-content": {
-      marginRight: "auto",
     },
     // The minimap's width is kept clear on the left too, so that the column stays centred.
     [`&:has(> .${minimapShownClass}) > .cm-scroller`]: {

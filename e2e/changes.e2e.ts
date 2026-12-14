@@ -10,7 +10,13 @@ test("unstaged changes are shown with a Stage button, and staged ones as plain t
 }) => {
   await demo.open("changes");
   const stage = demo.page.locator(".sg-action");
-  await expect(stage.first()).toHaveText("Stage");
+  await expect(stage.first()).toHaveText("+");
+  await expect(stage.first()).toHaveAttribute("aria-label", "Stage");
+  await expect(demo.page.locator(".sg-action-next").first()).toHaveText("+↓");
+  await expect(demo.page.locator(".sg-action-next").first()).toHaveAttribute(
+    "aria-label",
+    "Stage and Go To Next",
+  );
   await expect(stage).toHaveCount(4);
   // An edit within a line is shown in the line: the old word struck out, the new one marked.
   await expect(demo.page.locator(".sg-deleted")).toHaveText("quie");
@@ -194,7 +200,9 @@ test("the Staged view shows the index against HEAD, and unstages a change", asyn
   await demo.page.getByRole("radio", { name: "Staged", exact: true }).check();
   // The staged changes: an edited word, an added item and a removed paragraph.
   const unstage = demo.page.locator(".sg-action");
-  await expect(unstage.first()).toHaveText("Unstage");
+  await expect(unstage.first()).toHaveText("−");
+  await expect(unstage.first()).toHaveAttribute("aria-label", "Unstage");
+  await expect(demo.page.locator(".sg-action-next").first()).toHaveText("−↓");
   await expect(unstage).toHaveCount(3);
   await expect(demo.line("four years")).toHaveClass(/sg-edited/);
   await expect(demo.line("candles")).toHaveClass(/sg-added/);

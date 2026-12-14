@@ -93,3 +93,57 @@ test("a fenced block's info string can ask for its own layout", async ({
     demo.page.locator(".sg-tok-literal", { hasText: "1" }),
   ).toBeAttached();
 });
+
+test("a change's buttons and line numbers are never painted over by a line that doesn't wrap", async ({
+  demo,
+}) => {
+  // Wide enough for the minimap, whose width is kept clear on the left of the gutters too.
+  await demo.page.setViewportSize({ width: 1400, height: 800 });
+  await open(demo, "python wrap=none");
+  // The long line is put in, so it has buttons beside it.
+  await demo.page.evaluate(
+    (index) => window.sigil.editor.setChanges({ index }),
+    `Some text.\n\n\`\`\`python wrap=none\n${short}\n\`\`\`\n`,
+  );
+  const stage = demo.page.locator(".sg-action").first();
+  await expect(stage).toBeVisible();
+  const gutters = demo.page.locator(".cm-gutters-before");
+  for (const sideways of [0, 400]) {
+    await demo.page.evaluate(
+      (x) => document.querySelector(".cm-scroller")?.scrollTo(x, 0),
+      sideways,
+    );
+    const box = await stage.boundingBox();
+    const edge = await gutters.boundingBox();
+    const scroller = await demo.page.locator(".cm-scroller").boundingBox();
+    if (!box || !edge || !scroller)
+      throw new Error("The buttons or the gutters aren't laid out.");
+    expect(box.x + box.width).toBeLessThanOrEqual(edge.x + edge.width);
+    // Everything left of the text looks the same with the text and its backgrounds hidden, so
+    // none of the text shows beside or under the buttons.
+    const shot = () =>
+      demo.page.screenshot({
+        clip: {
+          x: scroller.x,
+          y: box.y,
+          width: edge.x + edge.width - scroller.x,
+          height: box.height,
+        },
+      });
+    const shown = await demo.pixels(await shot());
+    await demo.page.evaluate(() => {
+      for (const element of document.querySelectorAll<HTMLElement>(
+        ".cm-content, .cm-layer",
+      ))
+        element.style.visibility = "hidden";
+    });
+    const hidden = await demo.pixels(await shot());
+    await demo.page.evaluate(() => {
+      for (const element of document.querySelectorAll<HTMLElement>(
+        ".cm-content, .cm-layer",
+      ))
+        element.style.visibility = "";
+    });
+    expect(shown.data).toEqual(hidden.data);
+  }
+});
