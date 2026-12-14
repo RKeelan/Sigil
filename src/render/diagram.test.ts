@@ -1,7 +1,6 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import type { MermaidConfig } from "mermaid";
 import { colour } from "../theme.ts";
 import {
   DiagramWidget,
@@ -12,31 +11,10 @@ import {
   prepare,
   show,
 } from "./diagram.ts";
+import { mermaidCalls } from "../test-setup.ts";
 import { withStyles } from "./styles.ts";
 
-/**
- * The settings Mermaid was given, the sources it drew, and the nonce of a style element made
- * while it drew each one.
- */
-const configs: MermaidConfig[] = [];
-const sources: string[] = [];
-const nonces: string[] = [];
-
-// Mermaid lays a diagram out on the page, which this DOM can't do, so a stand-in draws each
-// diagram as its source, and fails on one that starts with "bad".
-mock.module("mermaid", () => ({
-  default: {
-    initialize: (config: MermaidConfig) => configs.push(config),
-    render: async (id: string, source: string) => {
-      sources.push(source);
-      nonces.push(document.createElement("style").nonce ?? "");
-      if (source.startsWith("bad")) throw new Error("Parse error on line 1");
-      return {
-        svg: `<svg id="${id}" style="max-width: 100px;"><text>${source}</text></svg>`,
-      };
-    },
-  },
-}));
+const { configs, sources, nonces } = mermaidCalls;
 
 function editor(): EditorView {
   return new EditorView({

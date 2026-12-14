@@ -74,6 +74,8 @@ Every member of `host` is optional. The versions keep the editor's text and the 
 
 The editor shows the changes between the index and the document, with buttons to stage each one, and the `changeView` setting switches to the staged changes, with buttons to unstage them. [Changes and staging](docs/design.md#changes-and-staging) gives the rules.
 
+A fenced block can lay out its long lines other than as `codeWrap` says, with a `wrap=` word after its language, as in `python wrap=none`. A Wrap button at the top right of the block, shown while the cursor is in it or the pointer is over it, sets the word. [Typography](docs/design.md#typography) gives the rules.
+
 The editor's keys are `defaultKeymap`, exported with the component, which puts its own bindings, such as Ctrl+D to delete a line and Ctrl+Shift+K to select the next occurrence, in front of CodeMirror's default keymap. [Keys](docs/design.md#keys) lists them.
 
 A fenced block of Mermaid code is drawn as its diagram. Mermaid, like the grammar of a fenced block's language, is loaded by a dynamic `import()` the first time a document needs it, so a host bundles the component with code splitting. [Diagrams](docs/design.md#diagrams) explains how they draw under a content security policy that allows styles only with the `nonce` option's nonce.
