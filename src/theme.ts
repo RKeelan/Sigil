@@ -1,7 +1,7 @@
 import type { Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { minimapShownClass, minimapWidth } from "./minimap.ts";
-import { INDENT, QUOTE } from "./render/pieces.ts";
+import { QUOTE, TASK, TASK_GAP } from "./render/pieces.ts";
 
 export type Palette = "light" | "dark";
 
@@ -244,18 +244,18 @@ const styles = EditorView.theme({
   },
   ".sg-unseen": { color: "transparent" },
   ".sg-marker": {
-    minWidth: `${INDENT}em`,
     textAlign: "right",
     color: "var(--sg-muted)",
   },
+  ".sg-flush": { textAlign: "left" },
   ".sg-ordered": { fontVariantNumeric: "tabular-nums lining-nums" },
   ".sg-task": {
     display: "inline-block",
     position: "relative",
     boxSizing: "border-box",
-    width: "0.9em",
-    height: "0.9em",
-    marginRight: "0.2em",
+    width: `${TASK}em`,
+    height: `${TASK}em`,
+    marginRight: `${TASK_GAP}em`,
     verticalAlign: "-0.08em",
     border: "1.5px solid var(--sg-muted)",
     borderRadius: "2px",

@@ -473,52 +473,92 @@ describe("lists and quotes", () => {
     expect(
       pieces("- a\n* b\n+ c").filter((p) => p.startsWith("widget")),
     ).toEqual([
-      'widget 0-2 {"type":"bullet","glyph":"–"}',
-      'widget 4-6 {"type":"bullet","glyph":"•"}',
-      'widget 8-10 {"type":"bullet","glyph":"+"}',
+      'widget 0-2 {"type":"bullet","glyph":"–","width":1.05,"flush":true}',
+      'widget 4-6 {"type":"bullet","glyph":"•","width":1.05,"flush":true}',
+      'widget 8-10 {"type":"bullet","glyph":"+","width":1.05,"flush":true}',
     ]);
   });
 
   test("a marker is boxed as typed where it is shown, and numbers always", () => {
     expect(pieces("- a", everything)).toEqual([
-      "mark 0-2 sg-box sg-marker",
-      "line 0 sg-nested {padding-left: calc(var(--sg-pad) + 1.6em); text-indent: -1.6em}",
+      'mark 0-2 sg-box sg-marker sg-flush {"style":"min-width: 1.05em"}',
+      "line 0 sg-nested {padding-left: calc(var(--sg-pad) + 1.05em); text-indent: -1.05em}",
     ]);
     expect(pieces("12. a")).toEqual([
-      "mark 0-4 sg-box sg-marker sg-ordered",
-      "line 0 sg-nested {padding-left: calc(var(--sg-pad) + 1.6em); text-indent: -1.6em}",
+      'mark 0-4 sg-box sg-marker sg-ordered sg-flush {"style":"min-width: 2.05em"}',
+      "line 0 sg-nested {padding-left: calc(var(--sg-pad) + 2.05em); text-indent: -2.05em}",
+    ]);
+  });
+
+  test("a top-level list's markers are boxed as wide as its widest, drawn or typed", () => {
+    // The pieces are measured at half an em a character, with a twentieth of an em to spare.
+    expect(pieces("9. a\n10. b")).toEqual([
+      'mark 0-3 sg-box sg-marker sg-ordered sg-flush {"style":"min-width: 2.05em"}',
+      "line 0 sg-nested {padding-left: calc(var(--sg-pad) + 2.05em); text-indent: -2.05em}",
+      'mark 5-9 sg-box sg-marker sg-ordered sg-flush {"style":"min-width: 2.05em"}',
+      "line 5 sg-nested {padding-left: calc(var(--sg-pad) + 2.05em); text-indent: -2.05em}",
+    ]);
+    expect(pieces("-   a")).toEqual([
+      'widget 0-4 {"type":"bullet","glyph":"–","width":2.05,"flush":true}',
+      "line 0 sg-nested {padding-left: calc(var(--sg-pad) + 2.05em); text-indent: -2.05em}",
+    ]);
+  });
+
+  test("a list in a quote is boxed as a top-level list, and one in an item as nested", () => {
+    expect(pieces("> - a")).toEqual([
+      "mark 0-2 sg-box sg-quote sg-unseen",
+      'widget 2-4 {"type":"bullet","glyph":"–","width":1.05,"flush":true}',
+      "line 0 sg-nested {padding-left: calc(var(--sg-pad) + 2.25em); text-indent: -2.25em}",
+    ]);
+    expect(pieces("- a\n\n  b\n\n  - c").slice(-2)).toEqual([
+      'widget 12-14 {"type":"bullet","glyph":"–","width":1.6,"flush":false}',
+      "line 10 sg-nested {padding-left: calc(var(--sg-pad) + 2.65em); text-indent: -2.65em}",
     ]);
   });
 
   test("nesting is drawn by depth, whatever the indentation is", () => {
     expect(pieces("- a\n    - b\n      c")).toEqual([
-      'widget 0-2 {"type":"bullet","glyph":"–"}',
-      "line 0 sg-nested {padding-left: calc(var(--sg-pad) + 1.6em); text-indent: -1.6em}",
-      'mark 4-8 sg-box {"style":"width: 1.6em"}',
-      'widget 8-10 {"type":"bullet","glyph":"–"}',
-      "line 4 sg-nested {padding-left: calc(var(--sg-pad) + 3.2em); text-indent: -3.2em}",
-      'mark 12-18 sg-box {"style":"width: 3.2em"}',
-      "line 12 sg-nested {padding-left: calc(var(--sg-pad) + 3.2em); text-indent: -3.2em}",
+      'widget 0-2 {"type":"bullet","glyph":"–","width":1.05,"flush":true}',
+      "line 0 sg-nested {padding-left: calc(var(--sg-pad) + 1.05em); text-indent: -1.05em}",
+      'mark 4-8 sg-box {"style":"width: 1.05em"}',
+      'widget 8-10 {"type":"bullet","glyph":"–","width":1.6,"flush":false}',
+      "line 4 sg-nested {padding-left: calc(var(--sg-pad) + 2.65em); text-indent: -2.65em}",
+      'mark 12-18 sg-box {"style":"width: 2.65em"}',
+      "line 12 sg-nested {padding-left: calc(var(--sg-pad) + 2.65em); text-indent: -2.65em}",
     ]);
   });
 
   test("a line that isn't indented to its item hangs under the item's text", () => {
     expect(pieces("- a\nlazy")).toContain(
-      "line 4 sg-nested {padding-left: calc(var(--sg-pad) + 1.6em); text-indent: -0em}",
+      "line 4 sg-nested {padding-left: calc(var(--sg-pad) + 1.05em); text-indent: -0em}",
     );
   });
 
-  test("a task has a box and no bullet", () => {
+  test("a task has a box and no bullet, and its rows hang under its text", () => {
     expect(pieces("- [ ] a\n- [x] b")).toEqual([
       'widget 2-5 {"type":"task","checked":false}',
       "mark 13-15 sg-done",
       'widget 10-13 {"type":"task","checked":true}',
-      'widget 0-2 {"type":"bullet","glyph":""}',
+      'widget 0-2 {"type":"bullet","glyph":"","width":0,"flush":true}',
       "line 0 sg-nested {padding-left: calc(var(--sg-pad) + 1.6em); text-indent: -1.6em}",
-      'widget 8-10 {"type":"bullet","glyph":""}',
+      'widget 8-10 {"type":"bullet","glyph":"","width":0,"flush":true}',
       "line 8 sg-nested {padding-left: calc(var(--sg-pad) + 1.6em); text-indent: -1.6em}",
     ]);
     expect(pieces("- [ ] a", everything)).toContain("mark 2-5 sg-syntax");
+  });
+
+  test("a top-level task's marker takes up room only while it is shown", () => {
+    expect(pieces("- [ ] a", everything)).toEqual([
+      "mark 2-5 sg-syntax",
+      'mark 0-2 sg-box sg-marker sg-flush {"style":"min-width: 1.05em"}',
+      "line 0 sg-nested {padding-left: calc(var(--sg-pad) + 2.65em); text-indent: -2.65em}",
+    ]);
+    // A nested task's marker keeps its box, and steps in from its parent's box.
+    expect(pieces("- [ ] a\n  - [ ] b").slice(-3)).toEqual([
+      'mark 8-10 sg-box {"style":"width: 0em"}',
+      'widget 10-12 {"type":"bullet","glyph":"","width":1.6,"flush":false}',
+      "line 8 sg-nested {padding-left: calc(var(--sg-pad) + 1.6em); text-indent: -1.6em}",
+    ]);
   });
 
   test("a quote's marks are boxed, unseen until the line is shown", () => {

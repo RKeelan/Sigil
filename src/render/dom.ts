@@ -23,7 +23,10 @@ export function widgetDOM(spec: WidgetSpec, doc: Document): HTMLElement {
       // The box a list marker goes in, holding a glyph and a space where the source has a
       // marker and a space.
       const dom = element(doc, "span", "sg-box sg-marker sg-bullet");
-      dom.textContent = `${spec.glyph} `;
+      // A box of no width, before a top-level task's box, holds nothing.
+      dom.textContent = spec.width ? `${spec.glyph} ` : "";
+      dom.style.minWidth = `${spec.width}em`;
+      if (spec.flush) dom.classList.add("sg-flush");
       dom.setAttribute("aria-hidden", "true");
       return dom;
     }
