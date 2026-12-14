@@ -156,11 +156,8 @@ const styles = EditorView.theme({
     color: "var(--sg-faint)",
     border: "none",
   },
-  // Text scrolled sideways passes under the gutters, which also cover the margin to their left,
-  // so that the text shows only to the right of them.
   ".cm-gutters.cm-gutters-before": {
     paddingRight: "4px",
-    boxShadow: "-50vw 0 0 50vw var(--sg-bg)",
     backgroundImage: marginRule,
     backgroundSize: "4px 100%",
     backgroundPosition: "right top",
@@ -245,6 +242,10 @@ const styles = EditorView.theme({
     width: "3px",
     backgroundColor: rule,
   },
+  // A quote's bar stays put while the code in it scrolls.
+  ".sg-scroll-line .sg-quote::before": {
+    transform: "translateX(var(--sg-scroll))",
+  },
   ".sg-unseen": { color: "transparent" },
   ".sg-marker": {
     textAlign: "right",
@@ -307,8 +308,21 @@ const styles = EditorView.theme({
     cursor: "pointer",
   },
   ".sg-fold-open": { marginLeft: "1em" },
-  // The code wrap control, at the top right of a fenced block's first row, over the code. A block
-  // wider than the view moves it in, to the view's edge.
+  // A code block whose lines don't wrap, and are wider than it, moves the text of the lines
+  // between its fences left by its scroll. A nested line's own style subtracts the scroll from the
+  // indent that hangs its boxes in its padding.
+  ".sg-scroll-line": { textIndent: "calc(-1 * var(--sg-scroll, 0px))" },
+  // The scroll bar under such a block, which scrolls it.
+  ".sg-scrollbar": {
+    boxSizing: "border-box",
+    overflowX: "auto",
+    overflowY: "hidden",
+    backgroundColor: "var(--sg-code-bg)",
+    scrollbarWidth: "thin",
+    scrollbarColor: "var(--sg-muted) transparent",
+  },
+  ".sg-scrollbar-content": { height: "1px" },
+  // The code wrap control, at the top right of a fenced block's first row, over the code.
   ".sg-wrap-place": {
     position: "absolute",
     top: "0.2em",

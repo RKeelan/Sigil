@@ -53,14 +53,7 @@ test("choosing from the control's menu sets the block's wrap= word", async ({
   expect(await demo.text()).toBe(
     text.replace("```python", "```python wrap=none"),
   );
-  await expect
-    .poll(() =>
-      demo.page.evaluate(() => {
-        const scroller = document.querySelector(".cm-scroller") as HTMLElement;
-        return scroller.scrollWidth > scroller.clientWidth;
-      }),
-    )
-    .toBe(true);
+  await expect(demo.line("x = word")).toHaveClass(/sg-scroll-line/);
   await expect(
     demo.page.getByRole("button", { name: "Code wrap: None" }),
   ).toHaveAttribute("data-label", "Wrap: None");
@@ -107,7 +100,6 @@ test("the control's menu works from the keyboard", async ({ demo }) => {
 async function edges(demo: DemoPage, info: string) {
   await demo.open("basics");
   await demo.setText(text.replace("```python", `\`\`\`python ${info}`), 0);
-  // Hovering a line by its locator would scroll its middle, past the view's edge, into view.
   const row = await demo.line("y = 1").boundingBox();
   if (!row) throw new Error("The line isn't laid out.");
   await demo.page.mouse.move(row.x + 10, row.y + row.height / 2);
@@ -132,19 +124,12 @@ async function edges(demo: DemoPage, info: string) {
   return { control: box.x + box.width, line: line.x + line.width, view };
 }
 
-test("the control of a block that grows past the column stays at the block's right edge", async ({
-  demo,
-}) => {
-  const { control, line } = await edges(demo, "wrap=window");
-  expect(control).toBeLessThanOrEqual(line);
-  expect(control).toBeGreaterThan(line - 20);
-});
-
-test("the control of a block wider than the view stays in view", async ({
-  demo,
-}) => {
-  const { control, line, view } = await edges(demo, "wrap=none");
-  expect(line).toBeGreaterThan(view);
-  expect(control).toBeLessThanOrEqual(view);
-  expect(control).toBeGreaterThan(view - 20);
-});
+for (const info of ["wrap=window", "wrap=none"])
+  test(`the control of a block that grows past the column, with ${info}, stays at the block's right edge, in view`, async ({
+    demo,
+  }) => {
+    const { control, line, view } = await edges(demo, info);
+    expect(line).toBeLessThanOrEqual(view);
+    expect(control).toBeLessThanOrEqual(line);
+    expect(control).toBeGreaterThan(line - 20);
+  });
