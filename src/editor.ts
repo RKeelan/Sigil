@@ -138,12 +138,17 @@ export interface Settings {
    * is shown.
    */
   clickFollowsLinks: boolean;
-  /** Whether changes are shown, once the host has supplied the index to compare with. */
+  /**
+   * Whether changes are shown, once the host has supplied the index to compare with. While they
+   * are hidden, the document is shown in the plain rendered view, whatever `changeView` says, and
+   * the texts the host supplied are kept, ready for when they are shown again.
+   */
   showChanges: boolean;
   /**
    * Which changes are shown. The Unstaged view is the document, compared with the index, and
    * stages changes. The Staged view is the index, read-only, compared with `HEAD`, and unstages
-   * them; it needs `HEAD`'s text, and without it the Unstaged view is shown.
+   * them; it needs `HEAD`'s text, and without it, or while changes are hidden, the document is
+   * shown.
    */
   changeView: ChangeView;
   snippets: readonly Snippet[];
@@ -285,7 +290,10 @@ export class Sigil {
     return this.sync.version;
   }
 
-  /** Which changes are shown: the Staged view only when the host has supplied `HEAD`. */
+  /**
+   * Which view is shown: the Staged view only when the settings ask for it, changes are shown, and
+   * the host has supplied `HEAD`.
+   */
   get changeView(): ChangeView {
     return this.working ? "staged" : "unstaged";
   }
@@ -497,7 +505,9 @@ export class Sigil {
   /** Shows the view the settings ask for, if it can be shown. */
   private showView() {
     const staged =
-      this.current.changeView === "staged" && this.texts?.head != null;
+      this.current.showChanges &&
+      this.current.changeView === "staged" &&
+      this.texts?.head != null;
     if (staged && !this.working) {
       const bases = this.stagedBases();
       if (!bases) return;

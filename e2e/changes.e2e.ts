@@ -149,6 +149,26 @@ test("showing changes can be turned off", async ({ demo }) => {
   await expect(demo.page.locator(".sg-action").first()).toBeVisible();
 });
 
+test("turning changes off in the Staged view shows the document", async ({
+  demo,
+}) => {
+  await demo.open("changes");
+  const staged = demo.page.getByRole("radio", { name: "Staged", exact: true });
+  await staged.check();
+  await expect(demo.page.locator(".sg-action").first()).toHaveText("−");
+  await demo.page.getByRole("checkbox", { name: "Changes" }).uncheck();
+  await expect(demo.page.locator(".sg-action")).toHaveCount(0);
+  await expect(staged).toBeDisabled();
+  // The document, which the index doesn't have, is shown, and can be edited.
+  await expect(demo.line("deleted since")).toHaveCount(0);
+  await demo.line("silent").click();
+  await demo.page.keyboard.type("zz");
+  await expect(demo.page.getByText("zz")).toHaveCount(1);
+  await demo.page.getByRole("checkbox", { name: "Changes" }).check();
+  await expect(staged).toBeEnabled();
+  await expect(demo.page.locator(".sg-action").first()).toHaveText("−");
+});
+
 test("a change in folded front matter opens the fold", async ({ demo }) => {
   await demo.open("front-matter");
   await expect(demo.page.locator(".sg-fold")).toHaveText(

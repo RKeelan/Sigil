@@ -166,6 +166,11 @@ select {
   border-color: var(--accent);
 }
 
+.segmented:disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
 /* A checkbox drawn as a sliding switch. */
 .switch {
   display: flex;

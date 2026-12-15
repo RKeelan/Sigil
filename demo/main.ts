@@ -229,7 +229,11 @@ viewGroup.addEventListener("change", () => editor.setSettings(settings()));
 numbers.addEventListener("change", () => editor.setSettings(settings()));
 minimapToggle.addEventListener("change", () => editor.setSettings(settings()));
 clickLinks.addEventListener("change", () => editor.setSettings(settings()));
-changes.addEventListener("change", () => editor.setSettings(settings()));
+changes.addEventListener("change", () => {
+  // The view picks which changes are shown, so it has nothing to pick while they are hidden.
+  viewGroup.disabled = !changes.checked;
+  editor.setSettings(settings());
+});
 unstage.addEventListener("click", unstageAll);
 window.addEventListener("hashchange", () => load(location.hash.slice(1)));
 
