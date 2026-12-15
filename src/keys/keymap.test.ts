@@ -140,6 +140,15 @@ describe("default keymap", () => {
     expect(sigil.text).toBe("one two one");
   });
 
+  test("Ctrl+] and Ctrl+[ indent and outdent the block", () => {
+    const sigil = openSigil("- one\n- two");
+    sigil.view.dispatch({ selection: { anchor: 9 } });
+    expect(press(sigil, "]", { ctrlKey: true })).toBe(true);
+    expect(sigil.text).toBe("- one\n  - two");
+    expect(press(sigil, "[", { ctrlKey: true })).toBe(true);
+    expect(sigil.text).toBe("- one\n- two");
+  });
+
   test("types characters that aren't on the keyboard", () => {
     const sigil = openSigil("");
     press(sigil, ";", { ctrlKey: true });

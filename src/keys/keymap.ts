@@ -20,7 +20,8 @@ import {
   ViewPlugin,
 } from "@codemirror/view";
 import { jumping } from "../jumps.ts";
-import { continueMarkup, nestItem, outdentItem } from "./lists.ts";
+import { indentBlock, indentOrTab, outdentBlock } from "./indent.ts";
+import { continueMarkup } from "./lists.ts";
 
 /**
  * Whether an edit belongs to the undo step before it. Typing joins the step until it starts a
@@ -72,7 +73,9 @@ function insert(text: string): Command {
  */
 export const defaultKeymap: readonly KeyBinding[] = [
   { key: "Enter", run: continueMarkup },
-  { key: "Tab", run: nestItem, shift: outdentItem },
+  { key: "Tab", run: indentOrTab, shift: outdentBlock },
+  { key: "Mod-]", run: indentBlock, preventDefault: true },
+  { key: "Mod-[", run: outdentBlock, preventDefault: true },
   // Open line: break the line and leave the cursor before the break.
   { key: "Ctrl-Shift-Enter", run: splitLine },
   { key: "Mod-d", run: deleteLine, preventDefault: true },

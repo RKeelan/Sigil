@@ -4,13 +4,11 @@ import {
   EditorSelection,
   type EditorState,
   type Line,
-  type SelectionRange,
   type StateCommand,
 } from "@codemirror/state";
 import type { SyntaxNode, Tree } from "@lezer/common";
 import { frontMatterEnd } from "../markdown/parser.ts";
 import {
-  columnAt,
   type Item,
   itemInfo,
   lineEndNode,
@@ -18,6 +16,7 @@ import {
   markerItem,
   type Prefix,
 } from "../markdown/structure.ts";
+import { outdentItems } from "./indent.ts";
 
 interface Edit {
   changes: ChangeSpec;
@@ -95,7 +94,10 @@ function continueItem(
     doc.sliceString(contentFrom, first.to).trim() === "" &&
     item.node.to <= first.to;
   if (empty) {
-    if (prefix.lists > 1) return outdent(state, tree, [item]);
+    if (prefix.lists > 1) {
+      const changes = outdentItems(state, tree, [item]);
+      return changes.length ? { changes } : null;
+    }
     // An empty item that isn't nested loses its marker, which ends the list.
     let from = first.from;
     for (const token of prefix.tokens)
@@ -190,257 +192,3 @@ export const continueMarkup: StateCommand = ({ state, dispatch }) => {
   dispatch(state.update(spec, { scrollIntoView: true, userEvent: "input" }));
   return true;
 };
-
-/** The whitespace a line has where an item's own indentation goes: after any outer quote marks. */
-function indentAt(prefix: Prefix, line: Line, outerQuotes: number): number {
-  let at = line.from;
-  let seen = 0;
-  for (const token of prefix.tokens) {
-    if (token.type !== "quote" || seen >= outerQuotes) continue;
-    seen++;
-    at = token.to;
-  }
-  return at;
-}
-
-/** How many of the containers around an item are quotes written with `>`. */
-function quotesAround(item: Item): number {
-  let count = 0;
-  for (let node = item.node.parent; node; node = node.parent)
-    if (node.name === "Blockquote") count++;
-  return count;
-}
-
-/** The lines of an item, its marker line first. */
-function itemLines(state: EditorState, item: Item): Line[] {
-  const lines: Line[] = [];
-  const last = state.doc.lineAt(item.node.to).number;
-  for (let n = state.doc.lineAt(item.line).number; n <= last; n++)
-    lines.push(state.doc.line(n));
-  return lines;
-}
-
-/** Moves items, with everything in them, `columns` to the right. */
-function shiftRight(
-  state: EditorState,
-  tree: Tree,
-  item: Item,
-  columns: number,
-): ChangeSpec[] {
-  const changes: ChangeSpec[] = [];
-  const quotes = quotesAround(item);
-  const insert = " ".repeat(columns);
-  for (const line of itemLines(state, item)) {
-    if (line.from === item.line) {
-      changes.push({ from: item.markFrom, insert });
-    } else if (line.text.trim()) {
-      const prefix = linePrefix(state.doc, tree, line);
-      changes.push({ from: indentAt(prefix, line, quotes), insert });
-    }
-  }
-  return changes;
-}
-
-/** Moves an item, with everything in it, up to `columns` to the left. */
-function shiftLeft(
-  state: EditorState,
-  tree: Tree,
-  item: Item,
-  columns: number,
-): ChangeSpec[] {
-  const changes: ChangeSpec[] = [];
-  const quotes = quotesAround(item);
-  for (const line of itemLines(state, item)) {
-    if (!line.text.trim()) continue;
-    const prefix = linePrefix(state.doc, tree, line);
-    const from = indentAt(prefix, line, quotes);
-    let to = from;
-    const start = columnAt(line.text, from - line.from);
-    while (
-      to < line.to &&
-      /[ \t]/.test(line.text[to - line.from] as string) &&
-      columnAt(line.text, to + 1 - line.from) - start <= columns
-    )
-      to++;
-    if (line.from === item.line) to = Math.min(to, item.markFrom);
-    if (to > from) changes.push({ from, to });
-  }
-  return changes;
-}
-
-function parentItem(state: EditorState, item: Item): Item | null {
-  const parent = item.node.parent?.parent;
-  return parent?.name === "ListItem" ? itemInfo(parent, state.doc) : null;
-}
-
-function outdent(state: EditorState, tree: Tree, items: Item[]): Edit | null {
-  const changes: ChangeSpec[] = [];
-  for (const item of items) {
-    const parent = parentItem(state, item);
-    if (!parent) continue;
-    const columns = item.markColumn - parent.markColumn;
-    if (columns > 0) changes.push(...shiftLeft(state, tree, item, columns));
-  }
-  return changes.length ? { changes } : null;
-}
-
-/** The item before one in its list. Inside a quote, the lines' `>` marks sit between items. */
-function itemAbove(item: Item): SyntaxNode | null {
-  let node = item.node.prevSibling;
-  while (node && node.name !== "ListItem") node = node.prevSibling;
-  return node;
-}
-
-function nest(state: EditorState, tree: Tree, items: Item[]): Edit | null {
-  const changes: ChangeSpec[] = [];
-  // Items nested together move by the same amount, so that they stay siblings of one another
-  // under the item above them.
-  const moved = new Map<number, number>();
-  for (const item of items) {
-    const above = itemAbove(item);
-    if (!above) continue;
-    let columns = moved.get(above.from);
-    if (columns === undefined) {
-      const sibling = itemInfo(above, state.doc);
-      if (!sibling) continue;
-      columns = sibling.column - item.markColumn;
-    }
-    if (columns <= 0) continue;
-    moved.set(item.node.from, columns);
-    changes.push(...shiftRight(state, tree, item, columns));
-  }
-  return changes.length ? { changes } : null;
-}
-
-/**
- * The items whose markers are on the lines a range touches, leaving out those inside another
- * item in the range, which moves with it.
- */
-function itemsIn(
-  state: EditorState,
-  tree: Tree,
-  range: SelectionRange,
-): Item[] {
-  const { doc } = state;
-  const items: Item[] = [];
-  const first = doc.lineAt(range.from).number;
-  const end = doc.lineAt(range.to);
-  // A selection that ends at the start of a line doesn't take that line in.
-  const last = end.from === range.to ? end.number - 1 : end.number;
-  let coveredTo = -1;
-  for (let n = first; n <= last; n++) {
-    const line = doc.line(n);
-    const prefix = linePrefix(doc, tree, line);
-    for (const token of prefix.tokens) {
-      if (token.type !== "marker" || token.item.markFrom <= coveredTo) continue;
-      items.push(token.item);
-      coveredTo = token.item.node.to;
-    }
-  }
-  return items;
-}
-
-/** The item a cursor is right after the marker of. */
-function itemAtMarker(
-  state: EditorState,
-  tree: Tree,
-  pos: number,
-): Item | null {
-  const line = state.doc.lineAt(pos);
-  const prefix = linePrefix(state.doc, tree, line);
-  const item = markerItem(prefix);
-  if (!item) return null;
-  if (pos === item.contentFrom || pos === item.markTo) return item;
-  if (!item.task || pos < item.task.to) return null;
-  return /^[ \t]?$/.test(state.doc.sliceString(item.task.to, pos))
-    ? item
-    : null;
-}
-
-function spansLines(state: EditorState, range: SelectionRange): boolean {
-  return (
-    !range.empty &&
-    state.doc.lineAt(range.from).number !== state.doc.lineAt(range.to).number
-  );
-}
-
-/**
- * Tab right after a list item's marker nests the item under the item above it, at that item's
- * content column. With a selection across lines it nests every item in the selection. Anywhere
- * else it types a tab.
- */
-export const nestItem: StateCommand = ({ state, dispatch }) => {
-  const tree = syntaxTree(state);
-  const items: Item[] = [];
-  let lists = false;
-  for (const range of state.selection.ranges) {
-    if (spansLines(state, range)) {
-      const found = itemsIn(state, tree, range);
-      if (found.length) lists = true;
-      items.push(...found);
-    } else if (range.empty) {
-      const item = itemAtMarker(state, tree, range.head);
-      if (item && itemAbove(item)) {
-        lists = true;
-        items.push(item);
-      }
-    }
-  }
-  if (!lists) {
-    dispatch(
-      state.update(state.replaceSelection("\t"), {
-        scrollIntoView: true,
-        userEvent: "input.type",
-      }),
-    );
-    return true;
-  }
-  const edit = nest(state, tree, distinct(items));
-  if (edit)
-    dispatch(
-      state.update({
-        changes: edit.changes,
-        scrollIntoView: true,
-        userEvent: "input.indent",
-      }),
-    );
-  return true;
-};
-
-/**
- * Shift+Tab on a list item's marker line moves the item out a level, to where the item it is
- * nested in starts. With a selection across lines it outdents every item in the selection.
- */
-export const outdentItem: StateCommand = ({ state, dispatch }) => {
-  const tree = syntaxTree(state);
-  const items: Item[] = [];
-  for (const range of state.selection.ranges) {
-    if (spansLines(state, range)) {
-      items.push(...itemsIn(state, tree, range));
-      continue;
-    }
-    const line = state.doc.lineAt(range.head);
-    const prefix = linePrefix(state.doc, tree, line);
-    const item = markerItem(prefix);
-    if (item) items.push(item);
-  }
-  const edit = outdent(state, tree, distinct(items));
-  if (edit)
-    dispatch(
-      state.update({
-        changes: edit.changes,
-        scrollIntoView: true,
-        userEvent: "delete.dedent",
-      }),
-    );
-  return true;
-};
-
-function distinct(items: Item[]): Item[] {
-  const seen = new Set<number>();
-  return items.filter((item) => {
-    if (seen.has(item.markFrom)) return false;
-    seen.add(item.markFrom);
-    return true;
-  });
-}
