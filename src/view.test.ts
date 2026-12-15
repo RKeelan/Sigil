@@ -598,6 +598,20 @@ describe("staged view", () => {
     expect(sigil.changeView).toBe("staged");
   });
 
+  test("gives way to the document while changes are hidden", () => {
+    const sigil = staged();
+    sigil.setSettings({ showChanges: false });
+    expect(sigil.changeView).toBe("unstaged");
+    expect(sigil.view.state.doc.toString()).toBe(text);
+    expect(sigil.view.state.readOnly).toBe(false);
+    expect(shownChanges(sigil.view.state)).toEqual([]);
+    expect(sigil.view.dom.querySelector(".sg-actions")).toBeNull();
+    sigil.setSettings({ showChanges: true });
+    expect(sigil.changeView).toBe("staged");
+    expect(sigil.view.state.doc.toString()).toBe(index);
+    expect(shownChanges(sigil.view.state).map(blockKey)).toEqual(["1:2:1:3"]);
+  });
+
   test("unstages the selected lines of a change", () => {
     const indexes: string[] = [];
     const sigil = staged((value) => indexes.push(value));
