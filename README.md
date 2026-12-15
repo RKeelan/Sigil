@@ -67,6 +67,7 @@ editor.previousChange(); // or to the previous one
 editor.back(); // go back to where the cursor was before its last jump; false if there is nowhere to go
 editor.forward(); // or forward again
 editor.selection(); // { start, end }, as the host's selection callback is told
+editor.select({ line: 12, column: 5 }, { line: 12, column: 9 }); // select from one place to another, as for a search result
 editor.changePosition; // { count, current }, as the host's changePosition is told
 ```
 

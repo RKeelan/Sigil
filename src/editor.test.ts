@@ -116,6 +116,65 @@ describe("selection", () => {
   });
 });
 
+describe("select", () => {
+  test("selects from one position to another and reports the lines", () => {
+    const ranges: LineRange[] = [];
+    const sigil = openSigil("one\ntwo\nthree", {
+      host: { selection: (range) => ranges.push(range) },
+    });
+    expect(sigil.select({ line: 2, column: 2 }, { line: 3, column: 3 })).toBe(
+      true,
+    );
+    const { anchor, head } = sigil.view.state.selection.main;
+    expect([anchor, head]).toEqual([5, 10]);
+    expect(ranges.at(-1)).toEqual({ start: 2, end: 3 });
+  });
+
+  test("puts the cursor at a position when no head is given", () => {
+    const sigil = openSigil("one\ntwo");
+    sigil.select({ line: 2, column: 3 });
+    const { anchor, head } = sigil.view.state.selection.main;
+    expect([anchor, head]).toEqual([6, 6]);
+  });
+
+  test("takes a position past the end of its line or the document as that end", () => {
+    const sigil = openSigil("one\ntwo");
+    sigil.select({ line: 1, column: 99 });
+    expect(sigil.view.state.selection.main.head).toBe(3);
+    sigil.select({ line: 9, column: 1 });
+    expect(sigil.view.state.selection.main.head).toBe(4);
+  });
+
+  test("counts lines as the host does when its line endings are Windows ones", () => {
+    const sigil = openSigil("one\r\ntwo\r\n");
+    sigil.select({ line: 2, column: 2 });
+    expect(sigil.view.state.selection.main.head).toBe(5);
+  });
+
+  test("is a jump that back returns from", () => {
+    const sigil = openSigil("one\ntwo\nthree");
+    sigil.select({ line: 3, column: 1 });
+    expect(sigil.back()).toBe(true);
+    expect(sigil.view.state.selection.main.head).toBe(0);
+  });
+
+  test("opens folded front matter to select in it", () => {
+    const sigil = openSigil("---\na: 1\n---\n\n# Title");
+    sigil.select({ line: 2, column: 1 });
+    expect(sigil.view.state.selection.main.head).toBe(4);
+    expect(sigil.view.dom.querySelector(".sg-fold-open")).not.toBeNull();
+  });
+
+  test("does nothing while the Staged view is shown", () => {
+    const sigil = openSigil("one\ntwo\n");
+    sigil.setChanges({ index: "one\n", head: "" });
+    sigil.setSettings({ changeView: "staged" });
+    const before = sigil.view.state.selection;
+    expect(sigil.select({ line: 2, column: 1 })).toBe(false);
+    expect(sigil.view.state.selection.eq(before)).toBe(true);
+  });
+});
+
 describe("edits", () => {
   test("are reported as changes to the text before them", () => {
     const edits: TextChange[][] = [];
