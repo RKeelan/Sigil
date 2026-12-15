@@ -19,4 +19,4 @@ export { mono, type Palette, serif } from "./theme.ts";
 export { defaultKeymap } from "./keys/keymap.ts";
 
 /** The version of Sigil, kept in step with package.json. */
-export const version = "0.15.0";
+export const version = "0.16.0";
