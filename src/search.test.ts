@@ -3,7 +3,7 @@ import { SearchQuery, searchPanelOpen } from "@codemirror/search";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { runScopeHandlers } from "@codemirror/view";
 import type { Sigil, TextChange } from "./editor.ts";
-import { findMatches, updateMatches } from "./search.ts";
+import { findMatches, matchCursor, updateMatches } from "./search.ts";
 import { closeSigil, openSigil } from "./testing.ts";
 
 afterEach(closeSigil);
@@ -246,4 +246,61 @@ describe("updateMatches", () => {
       }
     });
   }
+});
+
+describe("matchCursor", () => {
+  /** Where a cursor finds matches, as from-to pairs. */
+  function ranges(cursor: ReturnType<SearchQuery["getCursor"]>) {
+    const found: [number, number][] = [];
+    for (let next = cursor.next(); !next.done; next = cursor.next())
+      found.push([next.value.from, next.value.to]);
+    return found;
+  }
+
+  const doc = [
+    "Find a.b and (x) and [y] and a+b?",
+    "c:\\path\\to and 50% of $5 {z} a|b ^c/d",
+    "Word words WORD sword word.",
+    "tab\there and Straße STRASSE.",
+  ].join("\n");
+
+  test("finds plain text where the search package does", () => {
+    const state = EditorState.create({ doc });
+    const searches = [
+      "a.b",
+      "(x)",
+      "[y]",
+      "a+b?",
+      "\\path\\to",
+      "\\\\path",
+      "$5 {z}",
+      "a|b ^c/d",
+      "word",
+      "\\t",
+      "straße",
+      "\\n",
+    ];
+    for (const search of searches)
+      for (const options of [
+        {},
+        { caseSensitive: true },
+        { wholeWord: true },
+        { literal: true },
+      ]) {
+        const query = new SearchQuery({ search, ...options });
+        expect(ranges(matchCursor(query, state))).toEqual(
+          ranges(query.getCursor(state)),
+        );
+      }
+  });
+
+  test("searches only between the bounds it is given", () => {
+    const state = EditorState.create({ doc });
+    const query = new SearchQuery({ search: "word" });
+    const from = doc.indexOf("words");
+    const to = doc.indexOf("sword");
+    expect(ranges(matchCursor(query, state, from, to))).toEqual(
+      ranges(query.getCursor(state, from, to)),
+    );
+  });
 });
