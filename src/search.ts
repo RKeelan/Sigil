@@ -14,6 +14,7 @@ import {
   setSearchQuery,
 } from "@codemirror/search";
 import {
+  type ChangeSet,
   EditorSelection,
   EditorState,
   type Extension,
@@ -57,6 +58,102 @@ export function findMatches(
     matches.to.push(next.value.to);
   }
   return matches;
+}
+
+/**
+ * Whether a match of a query can run onto a second line. A string search can when it has a line
+ * break, written or escaped, and a regular expression can when it could match one, by the test
+ * the search package uses to choose its cursor for one.
+ */
+function canSpanLines(query: SearchQuery): boolean {
+  if (query.regexp) return /\\[sWDnr]|\n|\r|\[\^/.test(query.search);
+  return query.literal
+    ? /[\n\r]/.test(query.search)
+    : /\\[nr]|[\n\r]/.test(query.search);
+}
+
+/**
+ * The matches of a query after a change to the document, found by searching only the lines the
+ * change touched and moving the rest. Searching the whole of a long document for every keystroke
+ * is slow enough to make typing lag. A query whose matches can span lines is searched in full.
+ */
+export function updateMatches(
+  matches: Matches,
+  query: SearchQuery,
+  changes: ChangeSet,
+  state: EditorState,
+  limit = matchLimit,
+): Matches {
+  if (!query.search || !query.valid) return findMatches(state, query, limit);
+  if (changes.empty) return matches;
+  if (canSpanLines(query)) return findMatches(state, query, limit);
+
+  const doc = state.doc;
+  // The lines the change touched, in the new document, merged where they meet.
+  const regions: { from: number; to: number }[] = [];
+  changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
+    const from = doc.lineAt(fromB).from;
+    const to = doc.lineAt(toB).to;
+    const last = regions.at(-1);
+    if (last && from <= last.to + 1) last.to = Math.max(last.to, to);
+    else regions.push({ from, to });
+  }, true);
+
+  // How far the old matches were counted. When they were capped, matches past the last one are
+  // unknown, so the count stops there, or at the start of a changed line that holds it.
+  let horizon = doc.length;
+  const lastTo = matches.to.at(-1);
+  if (matches.capped && lastTo !== undefined) {
+    horizon = changes.mapPos(lastTo, 1);
+    for (const region of regions)
+      if (region.from <= horizon && horizon <= region.to) {
+        horizon = region.from;
+        break;
+      }
+  }
+
+  const updated: Matches = { from: [], to: [], capped: false };
+  const add = (from: number, to: number) => {
+    updated.from.push(from);
+    updated.to.push(to);
+  };
+  const search = (from: number, to: number) => {
+    if (from >= to) return;
+    const cursor = query.getCursor(state, from, to);
+    for (let next = cursor.next(); !next.done; next = cursor.next())
+      add(next.value.from, next.value.to);
+  };
+
+  // A match lies wholly in a changed line or wholly outside every one, since none spans lines.
+  let index = 0;
+  for (let i = 0; i < matches.from.length; i++) {
+    const from = changes.mapPos(matches.from[i] ?? 0, 1);
+    const to = changes.mapPos(matches.to[i] ?? 0, -1);
+    if (to > horizon) break;
+    while (index < regions.length && (regions[index]?.to ?? 0) < from) {
+      const region = regions[index++];
+      if (region) search(region.from, Math.min(region.to, horizon));
+    }
+    const region = regions[index];
+    if (region && region.from <= from && to <= region.to) continue;
+    add(from, to);
+  }
+  for (const region of regions.slice(index))
+    search(region.from, Math.min(region.to, horizon));
+
+  if (matches.capped && updated.from.length <= limit) {
+    const cursor = query.getCursor(state, horizon);
+    for (let next = cursor.next(); !next.done; next = cursor.next()) {
+      add(next.value.from, next.value.to);
+      if (updated.from.length > limit) break;
+    }
+  }
+  if (updated.from.length > limit) {
+    updated.from.length = limit;
+    updated.to.length = limit;
+    updated.capped = true;
+  }
+  return updated;
 }
 
 /**
@@ -350,9 +447,16 @@ class FindPanel implements Panel {
           this.setQuery(effect.value);
     const query = getSearchQuery(update.state);
     const queryChanged = !query.eq(this.counted);
-    if (queryChanged || update.docChanged) {
+    if (queryChanged) {
       this.counted = query;
       this.matches = findMatches(update.state, query);
+    } else if (update.docChanged) {
+      this.matches = updateMatches(
+        this.matches,
+        query,
+        update.changes,
+        update.state,
+      );
     }
     if (queryChanged || update.docChanged || update.selectionSet)
       this.describe();
