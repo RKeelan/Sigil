@@ -40,6 +40,42 @@ export interface Matches {
   capped: boolean;
 }
 
+/** Queries for plain text, by the regular expressions that find the same text faster. */
+const plainQueries = new WeakMap<SearchQuery, SearchQuery>();
+
+/**
+ * A cursor over the matches of a query. The search package finds plain text a character at a
+ * time, which takes a large fraction of a second to search a document of a few megabytes, so a
+ * query for plain text on one line is searched as the regular expression that matches the same
+ * text, which the browser's own engine runs far faster.
+ */
+export function matchCursor(
+  query: SearchQuery,
+  state: EditorState,
+  from?: number,
+  to?: number,
+): ReturnType<SearchQuery["getCursor"]> {
+  if (query.regexp) return query.getCursor(state, from, to);
+  let plain = plainQueries.get(query);
+  if (!plain) {
+    const text = query.literal
+      ? query.search
+      : query.search.replace(/\\([nrt\\])/g, (_, ch: string) =>
+          ch === "n" ? "\n" : ch === "r" ? "\r" : ch === "t" ? "\t" : "\\",
+        );
+    plain = /[\n\r]/.test(text)
+      ? query
+      : new SearchQuery({
+          search: text.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&"),
+          caseSensitive: query.caseSensitive,
+          wholeWord: query.wholeWord,
+          regexp: true,
+        });
+    plainQueries.set(query, plain);
+  }
+  return plain.getCursor(state, from, to);
+}
+
 /** The matches of a query in a document, up to a limit. */
 export function findMatches(
   state: EditorState,
@@ -48,7 +84,7 @@ export function findMatches(
 ): Matches {
   const matches: Matches = { from: [], to: [], capped: false };
   if (!query.search || !query.valid) return matches;
-  const cursor = query.getCursor(state);
+  const cursor = matchCursor(query, state);
   for (let next = cursor.next(); !next.done; next = cursor.next()) {
     if (matches.from.length === limit) {
       matches.capped = true;
@@ -119,7 +155,7 @@ export function updateMatches(
   };
   const search = (from: number, to: number) => {
     if (from >= to) return;
-    const cursor = query.getCursor(state, from, to);
+    const cursor = matchCursor(query, state, from, to);
     for (let next = cursor.next(); !next.done; next = cursor.next())
       add(next.value.from, next.value.to);
   };
@@ -142,7 +178,7 @@ export function updateMatches(
     search(region.from, Math.min(region.to, horizon));
 
   if (matches.capped && updated.from.length <= limit) {
-    const cursor = query.getCursor(state, horizon);
+    const cursor = matchCursor(query, state, horizon);
     for (let next = cursor.next(); !next.done; next = cursor.next()) {
       add(next.value.from, next.value.to);
       if (updated.from.length > limit) break;
@@ -583,8 +619,8 @@ const findAsYouType = EditorState.transactionFilter.of((tr) => {
   )
     return tr;
   const from = tr.startState.selection.main.from;
-  const after = query.getCursor(tr.state, from).next();
-  const match = after.done ? query.getCursor(tr.state).next() : after;
+  const after = matchCursor(query, tr.state, from).next();
+  const match = after.done ? matchCursor(query, tr.state).next() : after;
   if (match.done) return tr;
   return [
     tr,
