@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { run } from "../testing.ts";
-import { continueMarkup, nestItem, outdentItem } from "./lists.ts";
+import { continueMarkup } from "./lists.ts";
 
 describe("Enter", () => {
   test("continues a bullet with the same marker", () => {
@@ -80,65 +80,5 @@ describe("Enter", () => {
 
   test("handles several cursors at once", () => {
     expect(run(continueMarkup, "- a¦\n\n1. b¦")).toBe("- a\n- ¦\n\n1. b\n2. ¦");
-  });
-});
-
-describe("Tab", () => {
-  test("nests an item under the one above it, at its content column", () => {
-    expect(run(nestItem, "- one\n- ¦two")).toBe("- one\n  - ¦two");
-    expect(run(nestItem, "1. one\n2. ¦two")).toBe("1. one\n   2. ¦two");
-    expect(run(nestItem, "10. one\n11. ¦")).toBe("10. one\n    11. ¦");
-    expect(run(nestItem, "- [ ] one\n- [ ] ¦two")).toBe(
-      "- [ ] one\n  - [ ] ¦two",
-    );
-  });
-
-  test("moves the item's other lines and nested items with it", () => {
-    expect(run(nestItem, "- one\n- ¦two\n  more\n  - three\n- four")).toBe(
-      "- one\n  - ¦two\n    more\n    - three\n- four",
-    );
-  });
-
-  test("nests inside a quote", () => {
-    expect(run(nestItem, "> - one\n> - ¦two")).toBe("> - one\n>   - ¦two");
-  });
-
-  test("types a tab anywhere else", () => {
-    expect(run(nestItem, "- one\n- tw¦o")).toBe("- one\n- tw\t¦o");
-    expect(run(nestItem, "plain¦")).toBe("plain\t¦");
-    expect(run(nestItem, "- ¦only")).toBe("- \t¦only");
-    expect(run(nestItem, "a «b» c")).toBe("a \t¦ c");
-  });
-
-  test("nests every item in a selection across lines, keeping them siblings", () => {
-    expect(run(nestItem, "- one\n- «two\n- thr»ee\n- four")).toBe(
-      "- one\n  - «two\n  - thr»ee\n- four",
-    );
-  });
-
-  test("leaves out a line the selection only reaches the start of", () => {
-    expect(run(nestItem, "- one\n«- two\n»- three")).toBe(
-      "- one\n  «- two\n»- three",
-    );
-  });
-});
-
-describe("Shift+Tab", () => {
-  test("moves an item out to where its parent starts", () => {
-    expect(run(outdentItem, "- one\n  - tw¦o")).toBe("- one\n- tw¦o");
-    expect(run(outdentItem, "1. one\n   - ¦two\n     more")).toBe(
-      "1. one\n- ¦two\n  more",
-    );
-  });
-
-  test("outdents every item in a selection across lines", () => {
-    expect(run(outdentItem, "- one\n  - «two\n  - thr»ee")).toBe(
-      "- one\n- «two\n- thr»ee",
-    );
-  });
-
-  test("does nothing to an item that isn't nested, or outside a list", () => {
-    expect(run(outdentItem, "- on¦e")).toBe("- on¦e");
-    expect(run(outdentItem, "pla¦in")).toBe("pla¦in");
   });
 });

@@ -192,13 +192,15 @@ test("Enter continues lists", async ({ demo }) => {
   );
 });
 
-test("Shift+Tab outdents and Tab elsewhere types a tab", async ({ demo }) => {
+test("Shift+Tab outdents and Tab elsewhere types spaces to the next tab stop", async ({
+  demo,
+}) => {
   await demo.open("basics");
   await demo.setText("- one\n  - two");
   await demo.page.keyboard.press("Shift+Tab");
   expect(await demo.text()).toBe("- one\n- two");
   await demo.page.keyboard.press("Tab");
-  expect(await demo.text()).toBe("- one\n- two\t");
+  expect(await demo.text()).toBe("- one\n- two   ");
 });
 
 test("Ctrl+Shift+Enter opens a line and leaves the cursor before it", async ({
@@ -284,7 +286,7 @@ test("Escape turns a snippet down", async ({ demo }) => {
   await demo.page.keyboard.press("Escape");
   await expect(demo.page.locator(".sg-snippet")).toHaveCount(0);
   await demo.page.keyboard.press("Tab");
-  expect(await demo.text()).toBe(";date\t");
+  expect(await demo.text()).toBe(";date   ");
 });
 
 test("clicking a task's box ticks it", async ({ demo }) => {
