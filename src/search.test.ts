@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { searchPanelOpen } from "@codemirror/search";
-import { EditorSelection } from "@codemirror/state";
+import { SearchQuery, searchPanelOpen } from "@codemirror/search";
+import { EditorSelection, EditorState } from "@codemirror/state";
 import { runScopeHandlers } from "@codemirror/view";
 import type { Sigil, TextChange } from "./editor.ts";
+import { findMatches, updateMatches } from "./search.ts";
 import { closeSigil, openSigil } from "./testing.ts";
 
 afterEach(closeSigil);
@@ -200,4 +201,49 @@ describe("search panel", () => {
       host = host.slice(0, change.from) + change.insert + host.slice(change.to);
     expect(host).toBe("three two three");
   });
+});
+
+describe("updateMatches", () => {
+  /** A generator of the same numbers each run, so a failure can be repeated. */
+  function random(seed: number) {
+    return (below: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % below;
+    };
+  }
+
+  const pieces = ["ab", "a", "b", "abab", " ", "\n", "x", "AB", "ab ab"];
+
+  for (const [label, spec, limit] of [
+    ["a string", { search: "ab" }, 1000],
+    ["a string, capped", { search: "ab" }, 5],
+    ["a whole word, ignoring case", { search: "ab", wholeWord: true }, 1000],
+    ["a regular expression", { search: "^a+b?", regexp: true }, 1000],
+    ["a regular expression, capped", { search: "a+b?", regexp: true }, 4],
+    ["a string across lines", { search: "b\\na" }, 1000],
+  ] as const) {
+    test(`counts what a full search does after edits, for ${label}`, () => {
+      const next = random(label.length);
+      const query = new SearchQuery({ ...spec });
+      let state = EditorState.create({ doc: "ab x\nabab\n\nab ab a b\nAB" });
+      let matches = findMatches(state, query, limit);
+      for (let step = 0; step < 400; step++) {
+        const length = state.doc.length;
+        const edits = [];
+        let at = 0;
+        for (let n = next(3) + 1; n > 0 && at <= length; n--) {
+          const from = at + next(Math.max(1, Math.min(8, length - at + 1)));
+          if (from > length) break;
+          const to = Math.min(length, from + next(4));
+          const insert = next(3) ? (pieces[next(pieces.length)] ?? "") : "";
+          edits.push({ from, to, insert });
+          at = to + 1;
+        }
+        const tr = state.update({ changes: edits });
+        state = tr.state;
+        matches = updateMatches(matches, query, tr.changes, state, limit);
+        expect(matches).toEqual(findMatches(state, query, limit));
+      }
+    });
+  }
 });
