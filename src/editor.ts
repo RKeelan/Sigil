@@ -2,6 +2,7 @@ import { indentUnit } from "@codemirror/language";
 import {
   ChangeSet,
   Compartment,
+  EditorSelection,
   EditorState,
   type Extension,
   type StateEffect,
@@ -31,7 +32,7 @@ import {
 } from "./eol.ts";
 import { frontMatterFold, initialCursor } from "./frontmatter.ts";
 import { lineNumbers } from "./gutter.ts";
-import { goBack, goForward, jumpHistory } from "./jumps.ts";
+import { goBack, goForward, jumpFrom, jumpHistory } from "./jumps.ts";
 import { editingKeys } from "./keys/keymap.ts";
 import { markdownLanguage } from "./markdown/parser.ts";
 import { minimap } from "./minimap.ts";
@@ -67,6 +68,12 @@ export interface TextChange {
 export interface LineRange {
   start: number;
   end: number;
+}
+
+/** A place in the source: a line and a column in it, both counted from one. */
+export interface SourcePosition {
+  line: number;
+  column: number;
 }
 
 /**
@@ -318,6 +325,35 @@ export class Sigil {
    */
   previousChange() {
     goToChange(this.view, true);
+  }
+
+  /**
+   * Selects the source from `anchor` to `head`, or puts the cursor at `anchor` when `head` is left
+   * out, and scrolls the selection into the middle of the view, as a host does to go to a line or
+   * a search result. A line past the end of the document is taken as its last line, and a column
+   * past the end of its line as the line's end. The move is a jump, so `back` returns to where the
+   * cursor was. It doesn't focus the editor, which the host does with `focus` if it wants to.
+   * Returns false, and does nothing, while the Staged view is shown, since the positions are in the
+   * working document.
+   */
+  select(anchor: SourcePosition, head: SourcePosition = anchor): boolean {
+    if (this.working) return false;
+    const { state } = this.view;
+    const { doc } = state;
+    const offset = ({ line, column }: SourcePosition) => {
+      const { from, length } = doc.line(Math.min(Math.max(line, 1), doc.lines));
+      return from + Math.min(Math.max(column - 1, 0), length);
+    };
+    const range = EditorSelection.range(offset(anchor), offset(head));
+    this.view.dispatch({
+      selection: EditorSelection.create([range]),
+      effects: [
+        jumpFrom(state),
+        EditorView.scrollIntoView(range, { y: "center" }),
+      ],
+      userEvent: "select",
+    });
+    return true;
   }
 
   /**

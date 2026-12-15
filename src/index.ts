@@ -7,6 +7,7 @@ export {
   type Options,
   type Settings,
   Sigil,
+  type SourcePosition,
   type TextChange,
 } from "./editor.ts";
 export type { ChangePosition } from "./changes/view.ts";

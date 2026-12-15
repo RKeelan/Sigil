@@ -63,7 +63,7 @@ The component knows nothing about its host. Its first host is a VS Code extensio
 
 The component keeps a history of the cursor's jumps within the document, as a browser keeps one of pages and VS Code's text editor one of places, so that the user can go back to where they were reading or editing before a jump.
 
-* A jump is following an `#anchor` link, going to a change with Next Change, Previous Change or Stage and Go To Next, Ctrl+Home and Ctrl+End (Cmd+Up and Cmd+Down on a Mac), Page Up and Page Down, and a click or a match found that moves the cursor ten or more lines, as in VS Code's text editor. A run of Page Up or Page Down presses is one jump, from where the first started. Moving by arrow keys, typing, and a selection made by dragging are not jumps.
+* A jump is following an `#anchor` link, going to a change with Next Change, Previous Change or Stage and Go To Next, the host selecting a place with `Sigil.select`, Ctrl+Home and Ctrl+End (Cmd+Up and Cmd+Down on a Mac), Page Up and Page Down, and a click or a match found that moves the cursor ten or more lines, as in VS Code's text editor. A run of Page Up or Page Down presses is one jump, from where the first started. Moving by arrow keys, typing, and a selection made by dragging are not jumps.
 * Each jump records where the selection was before it. `Sigil.back()` goes back to the last place recorded, and `Sigil.forward()` to where `back` went from, each scrolling the cursor to the middle of the view. A place on the cursor's own line is passed over. A new jump forgets the places `forward` would go to. Places move with the text as it is edited, and each direction keeps the last 50.
 * Both return false when there is nowhere to go, so that a host can go on into a history of its own, such as its history of documents. The component binds no keys to them: a host binds its own Back and Forward keys, which are the host's to choose.
 
@@ -143,6 +143,7 @@ The host supplies everything outside the editor:
 
 * Document sync: the host sends the initial text and outside changes, and the component reports each edit (see Document sync).
 * `Host.selection` receives the main selection's inclusive, 1-based source line range on creation and whenever either endpoint changes lines, including after document edits. `Sigil.selection()` returns the current range as `{ start, end }`.
+* `Sigil.select(anchor, head)` selects the source between two places, each a 1-based line and column, and scrolls the selection to the middle of the view, so that a host can go to a line or a search result. A place past the end of its line or the document is taken as that end. It does nothing in the Staged view, whose text is the index and not the document the places are in, and it leaves focusing the editor to the host.
 * Spell-checking: the host is given text and returns misspelled ranges, and is told when the user adds a word.
 * Theme: the host says whether it is light or dark, which System follows. A host that says nothing leaves System to the page's `prefers-color-scheme`.
 * Changes: the host supplies the index text and `HEAD`'s text, and is given the new index text when the user stages or unstages a change.
