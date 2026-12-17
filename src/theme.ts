@@ -482,6 +482,11 @@ const styles = EditorView.theme({
     cursor: "pointer",
   },
   ".sg-menu-item": { padding: "0.3em 0.7em", whiteSpace: "nowrap" },
+  ".sg-change-menu .sg-menu-item": {
+    display: "block",
+    width: "100%",
+    textAlign: "left",
+  },
   ".sg-menu-item:hover, .sg-menu-item:focus": {
     backgroundColor: "var(--sg-code-bg)",
     outline: "none",

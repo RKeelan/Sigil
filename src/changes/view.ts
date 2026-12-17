@@ -1,3 +1,4 @@
+import { isolateHistory } from "@codemirror/commands";
 import { syntaxTree } from "@codemirror/language";
 import {
   ChangeSet,
@@ -204,12 +205,21 @@ function buttons(action: ChangeAction) {
   ];
 }
 
-/** A change's buttons, which stage or unstage the change with the given key. */
+/**
+ * A change's buttons, which stage or unstage the change with the given key. Right-clicking them
+ * opens the change's menu.
+ */
 function actionGroup(view: EditorView, key: string): HTMLElement {
   const doc = view.dom.ownerDocument;
   const dom = doc.createElement("span");
   dom.className = "sg-action-group";
   dom.dataset.key = key;
+  dom.addEventListener("contextmenu", (event) => {
+    const menu = view.plugin(changeMenu);
+    if (!menu) return;
+    event.preventDefault();
+    menu.open(event, key);
+  });
   for (const { className, text, label, next } of buttons(
     view.state.facet(changeAction),
   )) {
@@ -219,10 +229,11 @@ function actionGroup(view: EditorView, key: string): HTMLElement {
     button.textContent = text;
     button.title = label;
     button.setAttribute("aria-label", label);
-    // Acting on mousedown, with its default prevented, keeps the editor's selection.
+    // Acting on mousedown, with its default prevented, keeps the editor's selection. Only the
+    // main button acts; the others leave the selection too, for the change's menu.
     button.addEventListener("mousedown", (event) => {
       event.preventDefault();
-      applyChange(view, key, next);
+      if (event.button === 0) applyChange(view, key, next);
     });
   }
   return dom;
@@ -441,11 +452,18 @@ export function shownChanges(state: EditorState): readonly Block[] {
 }
 
 /**
- * The index's lines after staging or unstaging a change: the part of it the selection takes, or
- * all of it when the selection takes none. `base` is the base's lines: the index's when staging,
- * and `HEAD`'s when unstaging.
+ * The lines after a change, the part of it the selection takes, or all of it when the selection
+ * takes none, is applied to the base, or with `takeBack`, taken back out of the document. Staging
+ * applies a change to the index, unstaging takes it back out of the index, and reverting takes it
+ * back out of the working file. `base` is the base's lines: the index's in the Unstaged view, and
+ * `HEAD`'s in the Staged view.
  */
-function nextIndex(state: EditorState, block: Block, base: readonly string[]) {
+function linesAfter(
+  state: EditorState,
+  block: Block,
+  base: readonly string[],
+  takeBack: boolean,
+) {
   const { doc, selection } = state;
   const docLines = linesOf(doc);
   const ranges = selection.ranges.filter((range) => !range.empty);
@@ -459,7 +477,7 @@ function nextIndex(state: EditorState, block: Block, base: readonly string[]) {
     const pos = at >= doc.lines ? doc.length : doc.line(at + 1).from;
     return ranges.some((r) => r.from < pos && r.to >= pos);
   };
-  if (state.facet(changeAction) === "unstage")
+  if (takeBack)
     return (
       (ranges.length > 0 &&
         indexAfterUnstaging(block, base, docLines, selected, covered)) ||
@@ -519,8 +537,8 @@ export function applyChange(view: EditorView, key: string, next = false) {
   const at = blocks.findIndex((b) => blockKey(b) === key);
   const block = blocks[at];
   if (!base || !block) return;
-  const lines = nextIndex(state, block, linesOf(base.index));
   const unstaging = state.facet(changeAction) === "unstage";
+  const lines = linesAfter(state, block, linesOf(base.index), unstaging);
   const newIndex = Text.of(lines);
   if (unstaging) {
     const changes = replacement(state.doc.toString(), lines.join("\n"));
@@ -545,6 +563,31 @@ export function applyChange(view: EditorView, key: string, next = false) {
       blocks[at + 1] ?? (at > 0 ? blocks[0] : undefined),
       unstaging,
     );
+}
+
+/** Whether changes can be reverted: in the Unstaged view, of a document the user can edit. */
+function canRevert(state: EditorState): boolean {
+  return state.facet(changeAction) === "stage" && !state.readOnly;
+}
+
+/**
+ * Reverts the change with the given key, or the part of it the selection takes, as VS Code's
+ * Revert Change does: the document's lines are put back as the index has them, by the rules
+ * staging follows. The revert is an edit to the document like any other, a step of undo of its
+ * own, which reaches the host as an edit. It does nothing in the Staged view, whose document is
+ * the index: a staged change is unstaged before it is reverted, as in every Git client.
+ */
+export function revertChange(view: EditorView, key: string) {
+  const { state } = view;
+  const base = state.field(bases);
+  const block = shownChanges(state).find((b) => blockKey(b) === key);
+  if (!base || !block || !canRevert(state)) return;
+  const lines = linesAfter(state, block, linesOf(base.index), true);
+  view.dispatch({
+    changes: lineChanges(state.doc, lines),
+    userEvent: "revert",
+    annotations: isolateHistory.of("full"),
+  });
 }
 
 /**
@@ -827,12 +870,150 @@ const stickyActions = ViewPlugin.fromClass(
   },
 );
 
+/** An item of a change's menu, and what it does to the change with the given key. */
+interface MenuItem {
+  label: string;
+  run: (view: EditorView, key: string) => void;
+}
+
+/**
+ * The items of a change's menu, named as VS Code names them: Stage Change and Revert Change in the
+ * Unstaged view, and Unstage Change in the Staged view, where a change is unstaged before it can
+ * be reverted.
+ */
+function menuItems(state: EditorState): MenuItem[] {
+  if (state.facet(changeAction) === "unstage")
+    return [
+      { label: "Unstage Change", run: (view, key) => applyChange(view, key) },
+    ];
+  const items: MenuItem[] = [
+    { label: "Stage Change", run: (view, key) => applyChange(view, key) },
+  ];
+  if (canRevert(state))
+    items.push({ label: "Revert Change", run: revertChange });
+  return items;
+}
+
+/**
+ * A change's menu, opened by right-clicking its buttons, at the pointer. It closes when the user
+ * clicks elsewhere, presses Escape or Tab, scrolls, or the document or its changes change. The
+ * arrow keys, Home and End move between its items.
+ */
+class ChangeMenu {
+  menu: HTMLElement | null = null;
+
+  constructor(readonly view: EditorView) {}
+
+  update(update: ViewUpdate) {
+    if (
+      update.docChanged ||
+      update.startState.field(model, false) !== update.state.field(model, false)
+    )
+      this.close(false);
+  }
+
+  open(event: MouseEvent, key: string) {
+    this.close(false);
+    const { view } = this;
+    const { dom } = view;
+    const doc = dom.ownerDocument;
+    const menu = doc.createElement("div");
+    menu.className = "sg-menu sg-change-menu";
+    menu.setAttribute("role", "menu");
+    menu.setAttribute("aria-label", "Change");
+    for (const { label, run } of menuItems(view.state)) {
+      const item = menu.appendChild(doc.createElement("button"));
+      item.type = "button";
+      item.className = "sg-menu-item";
+      item.setAttribute("role", "menuitem");
+      item.tabIndex = -1;
+      item.textContent = label;
+      item.addEventListener("mousedown", (e) => e.preventDefault());
+      item.addEventListener("click", () => {
+        this.close(false);
+        run(view, key);
+        view.focus();
+      });
+    }
+    // The menu is placed within the editor, at the pointer, and kept inside the editor's edges.
+    // The pointer's position is divided by the editor's scale in case the page is zoomed.
+    dom.appendChild(menu);
+    const box = dom.getBoundingClientRect();
+    const left = (event.clientX - box.left) / (view.scaleX || 1);
+    const top = (event.clientY - box.top) / (view.scaleY || 1);
+    const maxLeft = dom.clientWidth - menu.offsetWidth - 4;
+    const maxTop = dom.clientHeight - menu.offsetHeight - 4;
+    menu.style.left = `${Math.max(0, Math.min(left, maxLeft))}px`;
+    menu.style.top = `${Math.max(0, Math.min(top, maxTop))}px`;
+    this.menu = menu;
+    doc.addEventListener("mousedown", this.onOutside, true);
+    doc.addEventListener("keydown", this.onKey, true);
+    view.scrollDOM.addEventListener("scroll", this.onScroll);
+  }
+
+  private readonly onOutside = (event: Event) => {
+    if (!this.menu?.contains(event.target as Node)) this.close(false);
+  };
+
+  private readonly onKey = (event: KeyboardEvent) => {
+    const { menu } = this;
+    if (!menu) return;
+    const items = [...menu.querySelectorAll<HTMLElement>(".sg-menu-item")];
+    const index = items.indexOf(
+      menu.ownerDocument.activeElement as HTMLElement,
+    );
+    const last = items.length - 1;
+    let next: number;
+    if (event.key === "ArrowDown")
+      next = index < 0 ? 0 : (index + 1) % items.length;
+    else if (event.key === "ArrowUp") next = index <= 0 ? last : index - 1;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = last;
+    // Enter and Space press the item that has the focus.
+    else if ((event.key === "Enter" || event.key === " ") && index >= 0) return;
+    else {
+      if (event.key === "Escape" || event.key === "Tab") {
+        event.preventDefault();
+        event.stopPropagation();
+        this.close(true);
+      } else this.close(index >= 0);
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    items[next]?.focus();
+  };
+
+  private readonly onScroll = () => this.close(false);
+
+  /** Closes the menu, and gives the editor its focus back if `refocus`. */
+  close(refocus: boolean) {
+    const { menu } = this;
+    if (!menu) return;
+    menu.remove();
+    this.menu = null;
+    const doc = this.view.dom.ownerDocument;
+    doc.removeEventListener("mousedown", this.onOutside, true);
+    doc.removeEventListener("keydown", this.onKey, true);
+    this.view.scrollDOM.removeEventListener("scroll", this.onScroll);
+    if (refocus) this.view.focus();
+  }
+
+  destroy() {
+    this.close(false);
+  }
+}
+
+const changeMenu = ViewPlugin.fromClass(ChangeMenu);
+
 /**
  * Shows the differences between the base and the document in place. With `stage`, the document
  * is the working file and the base the index, and each change has Stage and Stage and Go To
  * Next, which stage it, or the part of it the selection takes. A staged change is in the index,
  * so it is shown as plain text, as VS Code's diff view against the index shows it. With
  * `unstage`, the document is the index and the base `HEAD`, and the buttons unstage instead.
+ * Right-clicking a change's buttons opens its menu, which in the Unstaged view also offers
+ * Revert Change.
  */
 export function changesView(
   setIndex: (lines: Text, changes: ChangeSet) => void,
@@ -878,5 +1059,6 @@ export function changesView(
       }),
     ),
     stickyActions,
+    changeMenu,
   ];
 }
