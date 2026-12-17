@@ -141,7 +141,7 @@ test("the block scrolls to keep the cursor in view as it moves past either edge"
   // Moving a character at a time past the right edge.
   const { right } = await geometry(demo);
   let at = 0;
-  while ((await charAt(demo, at)).right < right) at++;
+  while ((await charAt(demo, at)).right <= right + 1) at++;
   for (let i = 0; i <= at; i++) await demo.page.keyboard.press("ArrowRight");
   await expect.poll(async () => (await scroll(demo)).line).toBeGreaterThan(0);
   await expectCursorShown(demo);

@@ -31,6 +31,8 @@ async function layout(demo: DemoPage, text: string) {
 }
 
 async function open(demo: DemoPage, info: string) {
+  // A view wide enough to leave a block that grows past the column room beside the minimap.
+  await demo.page.setViewportSize({ width: 1400, height: 800 });
   await demo.open("basics");
   await demo.setText(
     `Some text.\n\n\`\`\`${info}\n${long}\n${short}\n\`\`\`\n`,
