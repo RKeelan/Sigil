@@ -8,7 +8,6 @@ import {
   replaceNext,
   SearchQuery,
   search,
-  selectMatches,
   selectSelectionMatches,
   setSearchQuery,
 } from "@codemirror/search";
@@ -32,6 +31,16 @@ import {
 
 /** The most matches the panel counts. Past it, the count says "9999+". */
 export const matchLimit = 9999;
+
+/**
+ * The most matches that selecting every match selects, as in CodeMirror. Past it, typing in that
+ * many places at once is slow enough to make the editor seem to hang, so nothing is selected and
+ * the panel says why.
+ */
+export const selectLimit = 1000;
+
+/** What the panel says when there are too many matches to select. */
+const tooManyToSelect = "Too many matches to select";
 
 /** Where the matches of a query are, in order, as many as the panel counts. */
 export interface Matches {
@@ -622,8 +631,25 @@ class FindPanel implements Panel {
     for (const node of this.needsMatches) node.disabled = none;
   }
 
+  /** Says that there are too many matches to select, until the count changes. */
+  tooMany() {
+    this.count.textContent = tooManyToSelect;
+  }
+
   private selectAll() {
-    if (selectMatches(this.view)) this.view.focus();
+    const { from, to } = this.matches;
+    if (!from.length) return;
+    if (from.length > selectLimit) {
+      this.tooMany();
+      return;
+    }
+    this.view.dispatch({
+      selection: EditorSelection.create(
+        from.map((at, i) => EditorSelection.range(at, to[i] ?? at)),
+      ),
+      userEvent: "select.search.matches",
+    });
+    this.view.focus();
   }
 
   private keydown(event: KeyboardEvent) {
@@ -655,6 +681,30 @@ class FindPanel implements Panel {
     }
   }
 }
+
+/**
+ * Selects every occurrence of the selected text, as CodeMirror's command does, unless there are
+ * more than it selects: then the search panel opens to find the text and says there are too many.
+ */
+const selectOccurrences: Command = (view) => {
+  const { state } = view;
+  const { main } = state.selection;
+  if (state.selection.ranges.length > 1 || main.empty) return false;
+  const query = new SearchQuery({
+    search: state.sliceDoc(main.from, main.to),
+    caseSensitive: true,
+    literal: true,
+  });
+  const cursor = matchCursor(query, state);
+  let count = 0;
+  for (let next = cursor.next(); !next.done; next = cursor.next())
+    if (++count > selectLimit) {
+      openSearchPanel(view);
+      panels.get(view)?.tooMany();
+      return true;
+    }
+  return selectSelectionMatches(view);
+};
 
 /** Opens the search panel with its replace row showing and the cursor in its replace field. */
 const openReplacePanel: Command = (view) => {
@@ -689,7 +739,7 @@ export function searchPanel(): Extension {
           preventDefault: true,
         },
         { key: "Escape", run: closeSearchPanel, scope },
-        { key: "Mod-Shift-l", run: selectSelectionMatches },
+        { key: "Mod-Shift-l", run: selectOccurrences },
       ]),
     ),
   ];

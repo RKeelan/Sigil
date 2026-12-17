@@ -3,7 +3,12 @@ import { SearchQuery, searchPanelOpen } from "@codemirror/search";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { runScopeHandlers } from "@codemirror/view";
 import type { Sigil, TextChange } from "./editor.ts";
-import { findMatches, matchCursor, updateMatches } from "./search.ts";
+import {
+  findMatches,
+  matchCursor,
+  selectLimit,
+  updateMatches,
+} from "./search.ts";
 import { closeSigil, openSigil } from "./testing.ts";
 
 afterEach(closeSigil);
@@ -109,6 +114,62 @@ describe("search panel", () => {
       ".sg-find [name=next]",
     );
     expect(next?.disabled).toBe(true);
+  });
+
+  describe("selects every match", () => {
+    const count = () => document.querySelector(".sg-find-count")?.textContent;
+    const ranges = (sigil: Sigil) =>
+      sigil.view.state.selection.ranges.map(({ from, to }) => [from, to]);
+    const selectAll = () =>
+      field("search").dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          altKey: true,
+          bubbles: true,
+        }),
+      );
+
+    test("on Alt+Enter", () => {
+      const sigil = openSigil("one two one");
+      press(sigil, "f", { ctrlKey: true });
+      typeToFind("one");
+      selectAll();
+      expect(ranges(sigil)).toEqual([
+        [0, 3],
+        [8, 11],
+      ]);
+    });
+
+    test("unless there are too many, which the panel says", () => {
+      const sigil = openSigil("one ".repeat(selectLimit + 1));
+      press(sigil, "f", { ctrlKey: true });
+      typeToFind("one");
+      selectAll();
+      expect(ranges(sigil)).toEqual([[0, 3]]);
+      expect(count()).toBe("Too many matches to select");
+      // The count comes back once there is something else to say.
+      sigil.view.dispatch({ selection: { anchor: 4, head: 7 } });
+      expect(count()).toBe(`2 of ${selectLimit + 1}`);
+    });
+
+    test("of the selection on Ctrl+Shift+L", () => {
+      const sigil = openSigil("one two one");
+      sigil.view.dispatch({ selection: { anchor: 0, head: 3 } });
+      press(sigil, "L", { ctrlKey: true, shiftKey: true, keyCode: 76 });
+      expect(ranges(sigil)).toEqual([
+        [0, 3],
+        [8, 11],
+      ]);
+    });
+
+    test("of the selection on Ctrl+Shift+L, unless there are too many, which the panel says", () => {
+      const sigil = openSigil("one ".repeat(selectLimit + 1));
+      sigil.view.dispatch({ selection: { anchor: 0, head: 3 } });
+      press(sigil, "L", { ctrlKey: true, shiftKey: true, keyCode: 76 });
+      expect(ranges(sigil)).toEqual([[0, 3]]);
+      expect(searchPanelOpen(sigil.view.state)).toBe(true);
+      expect(count()).toBe("Too many matches to select");
+    });
   });
 
   test("toggles an option with its button or Alt and its letter", () => {
