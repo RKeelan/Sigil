@@ -1,4 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import {
+  closeSearchPanel,
+  openSearchPanel,
+  SearchQuery,
+  setSearchQuery,
+} from "@codemirror/search";
 import { type BlockInfo, BlockType } from "@codemirror/view";
 import { buildBlocks } from "./changes/model.ts";
 import { Sigil } from "./editor.ts";
@@ -6,11 +12,13 @@ import {
   attachedWidgetSpan,
   diffMarkers,
   lineContentSpan,
+  mergeMarks,
   minimapLayout,
   minimapShownClass,
   minimapWidth,
   yToScrollTop,
 } from "./minimap.ts";
+import { colour } from "./theme.ts";
 
 const opened: Sigil[] = [];
 
@@ -50,6 +58,26 @@ describe("diffMarkers", () => {
 
   test("returns nothing when there are no changes", () => {
     expect(diffMarkers([], 10)).toEqual([]);
+  });
+});
+
+describe("mergeMarks", () => {
+  test("merges marks that overlap or touch into one run", () => {
+    expect(mergeMarks([10, 11, 12, 20], 2)).toEqual([10, 14, 20, 22]);
+    expect(mergeMarks([10, 12], 2)).toEqual([10, 14]);
+  });
+
+  test("merges marks that fall on the same device pixel row", () => {
+    expect(mergeMarks([10, 10.2, 10.4], 2)).toEqual([10, 12]);
+    expect(mergeMarks([10, 10.2, 10.4], 2, 2)).toEqual([10, 12.5]);
+  });
+
+  test("snaps the runs to device pixels", () => {
+    expect(mergeMarks([3.3], 2, 2)).toEqual([3.5, 5.5]);
+  });
+
+  test("returns nothing when there are no marks", () => {
+    expect(mergeMarks([], 2)).toEqual([]);
   });
 });
 
@@ -115,6 +143,55 @@ describe("composite block spans", () => {
   });
 });
 
+/** A rectangle the minimap filled. */
+interface Fill {
+  fillStyle: string;
+  x: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Opens an editor in a view wide and tall enough to show the minimap, and records the rectangles
+ * of the minimap's last drawing.
+ */
+function drawn(text: string): { editor: Sigil; calls: Fill[] } {
+  const editor = open(text);
+  const scroller = editor.view.scrollDOM;
+  const size = {
+    clientHeight: 200,
+    scrollHeight: 1000,
+    // Wide enough for the column and the minimap's width on both sides.
+    offsetWidth: 1400,
+    clientWidth: 1385,
+  };
+  for (const [name, value] of Object.entries(size))
+    Object.defineProperty(scroller, name, { value, configurable: true });
+
+  const canvas = editor.view.dom.querySelector(
+    ".sg-minimap-canvas",
+  ) as HTMLCanvasElement;
+  const calls: Fill[] = [];
+  const context = {
+    fillStyle: "",
+    globalAlpha: 1,
+    save() {},
+    restore() {},
+    scale() {},
+    clearRect() {
+      // Keep only the last drawing.
+      calls.length = 0;
+    },
+    fillRect(x: number, _y: number, width: number, height: number) {
+      calls.push({ fillStyle: this.fillStyle, x, width, height });
+    },
+  };
+  canvas.getContext = (() => context) as unknown as typeof canvas.getContext;
+  return { editor, calls };
+}
+
+const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 30));
+
 describe("minimap plugin", () => {
   test("mounts by default and can be toggled off and back on", () => {
     const editor = open("# Heading\n\nSome text\n");
@@ -142,7 +219,7 @@ describe("minimap plugin", () => {
       // Moving the cursor has the minimap drawn again, which checks the view's width.
       anchor = anchor === 0 ? 1 : 0;
       editor.view.dispatch({ selection: { anchor } });
-      await new Promise((resolve) => setTimeout(resolve, 30));
+      await nextFrame();
     };
     await resize(1385);
     expect(rail.classList.contains(minimapShownClass)).toBe(true);
@@ -163,52 +240,15 @@ describe("minimap plugin", () => {
   });
 
   test("draws the changes and the cursor's line across the canvas, but not the lines, and scrubs on drag", async () => {
-    const editor = open(
+    const { editor, calls } = drawn(
       "# Heading\n\nParagraph text\n```\ncode line\n```\nAdded line\n",
     );
     const scroller = editor.view.scrollDOM;
-    Object.defineProperty(scroller, "clientHeight", {
-      value: 200,
-      configurable: true,
-    });
-    Object.defineProperty(scroller, "scrollHeight", {
-      value: 1000,
-      configurable: true,
-    });
-    // A view wide enough for the column and the minimap's width on both sides.
-    Object.defineProperty(scroller, "offsetWidth", {
-      value: 1400,
-      configurable: true,
-    });
-    Object.defineProperty(scroller, "clientWidth", {
-      value: 1385,
-      configurable: true,
-    });
-
-    const canvas = editor.view.dom.querySelector(
-      ".sg-minimap-canvas",
-    ) as HTMLCanvasElement;
-    const calls: { fillStyle: string; width: number; height: number }[] = [];
-    const context = {
-      fillStyle: "",
-      globalAlpha: 1,
-      save() {},
-      restore() {},
-      scale() {},
-      clearRect() {
-        // Keep only the last drawing.
-        calls.length = 0;
-      },
-      fillRect(_x: number, _y: number, width: number, height: number) {
-        calls.push({ fillStyle: this.fillStyle, width, height });
-      },
-    };
-    canvas.getContext = (() => context) as unknown as typeof canvas.getContext;
 
     editor.setChanges({
       index: "# Heading\n\nParagraph text\n```\ncode line\n```\nRemoved line\n",
     });
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await nextFrame();
     // An added band and a removed band, each filled across with a solid edge on either side, and
     // the cursor's line.
     expect(calls).toHaveLength(7);
@@ -229,5 +269,46 @@ describe("minimap plugin", () => {
     rail.dispatchEvent(new PointerEvent("pointerup", { button: 0 }));
     scroller.dispatchEvent(new Event("scroll"));
     expect(scroller.scrollTop).toBeGreaterThanOrEqual(0);
+  });
+
+  test("marks the find panel's matches, with the current match over the cursor's line", async () => {
+    const { editor, calls } = drawn("one\n\ntwo one\n\nthree\n");
+    const { view } = editor;
+    const inset = minimapWidth - 6;
+    const marks = () => calls.filter((call) => call.width === inset);
+    await nextFrame();
+    expect(marks()).toEqual([]);
+
+    openSearchPanel(view);
+    view.dispatch({
+      effects: setSearchQuery.of(new SearchQuery({ search: "one" })),
+      selection: { anchor: 0, head: 3 },
+    });
+    await nextFrame();
+    const matchMark = colour("light", "match-mark");
+    const currentMark = colour("light", "current-match-mark");
+    // The matches' marks, then the cursor's line across the minimap, then the current match.
+    expect(marks().length).toBeGreaterThan(1);
+    expect(marks().at(-1)).toMatchObject({
+      fillStyle: currentMark,
+      x: 3,
+      height: 3,
+    });
+    expect(
+      marks()
+        .slice(0, -1)
+        .every((call) => call.fillStyle === matchMark && call.height > 0),
+    ).toBe(true);
+    const cursorLine = calls.findIndex((call) => call.width === minimapWidth);
+    expect(cursorLine).toBe(calls.length - 2);
+
+    // A selection that is none of the matches has no current match.
+    view.dispatch({ selection: { anchor: 1 } });
+    await nextFrame();
+    expect(marks().every((call) => call.fillStyle === matchMark)).toBe(true);
+
+    closeSearchPanel(view);
+    await nextFrame();
+    expect(marks()).toEqual([]);
   });
 });

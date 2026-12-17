@@ -215,19 +215,27 @@ export function describeMatches(
   const total = matches.from.length;
   if (!query.search || total === 0) return "No results";
   const count = matches.capped ? `${total}+` : `${total}`;
+  const index = currentMatch(matches, selection);
+  return `${index < 0 ? "?" : index + 1} of ${count}`;
+}
+
+/** The index of the match that the selection is, or -1 when it is none of them. */
+export function currentMatch(
+  matches: Matches,
+  selection: { from: number; to: number },
+): number {
   // The first match that starts at or after the selection, found by halving.
   let low = 0;
-  let high = total;
+  let high = matches.from.length;
   while (low < high) {
     const mid = (low + high) >> 1;
     if ((matches.from[mid] ?? 0) < selection.from) low = mid + 1;
     else high = mid;
   }
-  const current =
-    matches.from[low] === selection.from && matches.to[low] === selection.to
-      ? `${low + 1}`
-      : "?";
-  return `${current} of ${count}`;
+  return matches.from[low] === selection.from &&
+    matches.to[low] === selection.to
+    ? low
+    : -1;
 }
 
 /** Whether a range is wholly in the part of the view the user can see, clear of the top panels. */
@@ -330,6 +338,15 @@ const replaceShown = new WeakMap<EditorView, boolean>();
 
 /** The open panels, by editor. */
 const panels = new WeakMap<EditorView, FindPanel>();
+
+/**
+ * The matches the find panel has counted, the same object until they change, or null while the
+ * panel is closed or has nothing to find. They are kept up to date as the panel updates, so they
+ * are current once an update is over.
+ */
+export function panelMatches(view: EditorView): Matches | null {
+  return panels.get(view)?.found() ?? null;
+}
 
 /**
  * Find and replace, laid out as VS Code's find widget is: a field to find with its options inside
@@ -532,6 +549,11 @@ class FindPanel implements Panel {
     }
     if (queryChanged || update.docChanged || update.selectionSet)
       this.describe();
+  }
+
+  /** The matches counted, or null when there is nothing to find. */
+  found(): Matches | null {
+    return this.counted.search ? this.matches : null;
   }
 
   /** Shows the replace row with the cursor in it. */
