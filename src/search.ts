@@ -8,7 +8,6 @@ import {
   replaceNext,
   SearchQuery,
   search,
-  searchPanelOpen,
   selectMatches,
   selectSelectionMatches,
   setSearchQuery,
@@ -16,13 +15,15 @@ import {
 import {
   type ChangeSet,
   EditorSelection,
-  EditorState,
+  type EditorState,
   type Extension,
   Prec,
+  type SelectionRange,
+  type StateEffect,
 } from "@codemirror/state";
 import {
   type Command,
-  type EditorView,
+  EditorView,
   keymap,
   type Panel,
   runScopeHandlers,
@@ -218,6 +219,32 @@ export function describeMatches(
       ? `${low + 1}`
       : "?";
   return `${current} of ${count}`;
+}
+
+/** Whether a range is wholly in the part of the view the user can see, clear of the top panels. */
+function inView(view: EditorView, range: { from: number; to: number }) {
+  const { viewport } = view;
+  if (range.from < viewport.from || range.to > viewport.to) return false;
+  const start = view.coordsAtPos(range.from, 1);
+  const end = view.coordsAtPos(range.to, -1);
+  if (!start || !end) return false;
+  const box = view.scrollDOM.getBoundingClientRect();
+  const panels = view.dom.querySelector(".cm-panels-top");
+  const top = Math.max(box.top, panels?.getBoundingClientRect().bottom ?? 0);
+  return start.top >= top && end.bottom <= box.bottom;
+}
+
+/**
+ * Scrolls to a match as VS Code does: not at all when it is in view, and to the middle of the
+ * view when it isn't, so that a match found far away has the text around it in view.
+ */
+function scrollToMatch(
+  range: SelectionRange,
+  view: EditorView,
+): StateEffect<unknown> {
+  return EditorView.scrollIntoView(range, {
+    y: inView(view, range) ? "nearest" : "center",
+  });
 }
 
 const svgNamespace = "http://www.w3.org/2000/svg";
@@ -533,8 +560,44 @@ class FindPanel implements Panel {
       replace: this.replaceField.value,
     });
     if (query.eq(this.query)) return;
+    const before = this.query;
     this.query = query;
-    this.view.dispatch({ effects: setSearchQuery.of(query) });
+    // Typing in the replace field changes the query too, but not what it finds.
+    const finds =
+      query.search !== before.search ||
+      query.caseSensitive !== before.caseSensitive ||
+      query.regexp !== before.regexp ||
+      query.wholeWord !== before.wholeWord;
+    const match = finds ? this.firstMatch(query) : null;
+    this.view.dispatch(
+      match
+        ? {
+            selection: EditorSelection.single(match.from, match.to),
+            effects: [
+              setSearchQuery.of(query),
+              scrollToMatch(
+                EditorSelection.range(match.from, match.to),
+                this.view,
+              ),
+            ],
+            userEvent: "select.search",
+          }
+        : { effects: setSearchQuery.of(query) },
+    );
+  }
+
+  /**
+   * The match to go to as the text to find changes, as VS Code and browsers do: the first at or
+   * after the start of the selection, or the first in the document if there is none after it. A
+   * selection that is a match is kept while it still matches, so typing more of a word stays on
+   * it.
+   */
+  private firstMatch(query: SearchQuery): { from: number; to: number } | null {
+    if (!query.search || !query.valid) return null;
+    const { state } = this.view;
+    const after = matchCursor(query, state, state.selection.main.from).next();
+    const match = after.done ? matchCursor(query, state).next() : after;
+    return match.done ? null : match.value;
   }
 
   private setQuery(query: SearchQuery) {
@@ -600,40 +663,6 @@ const openReplacePanel: Command = (view) => {
 };
 
 /**
- * Goes to a match as the text to find changes, as VS Code and browsers do: the first match at or
- * after the start of the selection, or the first in the document if there is none after it. A
- * selection that is a match is kept while it still matches, so typing more of a word stays on it.
- * Opening the panel, or typing in its replace field, moves nothing.
- */
-const findAsYouType = EditorState.transactionFilter.of((tr) => {
-  const query = tr.effects.find((effect) => effect.is(setSearchQuery))?.value;
-  if (!query?.valid) return tr;
-  if (!searchPanelOpen(tr.startState) || !searchPanelOpen(tr.state)) return tr;
-  // Typing in the replace field changes the query too, but not what it finds.
-  const before = getSearchQuery(tr.startState);
-  if (
-    query.search === before.search &&
-    query.caseSensitive === before.caseSensitive &&
-    query.regexp === before.regexp &&
-    query.wholeWord === before.wholeWord
-  )
-    return tr;
-  const from = tr.startState.selection.main.from;
-  const after = matchCursor(query, tr.state, from).next();
-  const match = after.done ? matchCursor(query, tr.state).next() : after;
-  if (match.done) return tr;
-  return [
-    tr,
-    {
-      selection: EditorSelection.single(match.value.from, match.value.to),
-      scrollIntoView: true,
-      userEvent: "select.search",
-      sequential: true,
-    },
-  ];
-});
-
-/**
  * Find and replace, in a panel that floats over the top right of the text, as VS Code's does, and
  * that goes to a match as the user types and counts the matches. Its keys are VS Code's: Ctrl+F
  * finds, Ctrl+H replaces, F3 and Shift+F3 go to the next and previous match, and Ctrl+Shift+L
@@ -642,8 +671,11 @@ const findAsYouType = EditorState.transactionFilter.of((tr) => {
 export function searchPanel(): Extension {
   const scope = "editor search-panel";
   return [
-    search({ top: true, createPanel: (view) => new FindPanel(view) }),
-    findAsYouType,
+    search({
+      top: true,
+      createPanel: (view) => new FindPanel(view),
+      scrollToMatch,
+    }),
     // Above the editing keys, so that Escape closes the panel before it collapses a selection.
     Prec.high(
       keymap.of([

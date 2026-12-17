@@ -67,3 +67,30 @@ test("the panel counts the matches and floats clear of the text it finds", async
   const scroller = await demo.page.locator(".cm-scroller").boundingBox();
   expect(panel && scroller && panel.y <= scroller.y + 1).toBe(true);
 });
+
+test("a match out of view is scrolled to the middle, and one in view stays where it is", async ({
+  demo,
+}) => {
+  await demo.open("basics");
+  const filler = "Filler line.\n\n".repeat(400);
+  await demo.setText(`${filler}one\n\nand one\n\n${filler}`, 0);
+  await demo.page.keyboard.press("Control+f");
+  const find = demo.page.locator(".sg-find [name=search]");
+  /** Where the selected match is, as a fraction of the way down the scroller. */
+  const place = () =>
+    demo.page.evaluate(() => {
+      const { view } = window.sigil.editor;
+      const at = view.coordsAtPos(view.state.selection.main.from);
+      const box = view.scrollDOM.getBoundingClientRect();
+      return at ? (at.top - box.top) / box.height : null;
+    });
+  const scrollTop = () =>
+    demo.page.evaluate(() => window.sigil.editor.view.scrollDOM.scrollTop);
+  await find.fill("one");
+  await expect.poll(place).toBeGreaterThan(0.4);
+  expect(await place()).toBeLessThan(0.6);
+  const before = await scrollTop();
+  await find.press("Enter");
+  await expect(demo.page.locator(".sg-find-count")).toHaveText("2 of 2");
+  expect(await scrollTop()).toBe(before);
+});
