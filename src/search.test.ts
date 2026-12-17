@@ -4,8 +4,10 @@ import { EditorSelection, EditorState } from "@codemirror/state";
 import { runScopeHandlers } from "@codemirror/view";
 import type { Sigil, TextChange } from "./editor.ts";
 import {
+  currentMatch,
   findMatches,
   matchCursor,
+  panelMatches,
   selectLimit,
   updateMatches,
 } from "./search.ts";
@@ -261,6 +263,41 @@ describe("search panel", () => {
     for (const change of [...(edits[0] ?? [])].sort((a, b) => b.from - a.from))
       host = host.slice(0, change.from) + change.insert + host.slice(change.to);
     expect(host).toBe("three two three");
+  });
+});
+
+describe("panelMatches", () => {
+  test("gives the panel's matches only while it is open with text to find", () => {
+    const sigil = openSigil("one two one");
+    expect(panelMatches(sigil.view)).toBeNull();
+    press(sigil, "f", { ctrlKey: true });
+    expect(panelMatches(sigil.view)).toBeNull();
+    typeToFind("one");
+    const matches = panelMatches(sigil.view);
+    expect(matches?.from).toEqual([0, 8]);
+    // The same object until the matches change.
+    press(sigil, "F3");
+    expect(panelMatches(sigil.view) === matches).toBe(true);
+    press(sigil, "Escape");
+    expect(panelMatches(sigil.view)).toBeNull();
+  });
+});
+
+describe("currentMatch", () => {
+  const matches = { from: [0, 8, 20], to: [3, 11, 23], capped: false };
+
+  test("finds the match the selection is", () => {
+    expect(currentMatch(matches, { from: 8, to: 11 })).toBe(1);
+    expect(currentMatch(matches, { from: 20, to: 23 })).toBe(2);
+  });
+
+  test("is -1 when the selection is none of the matches", () => {
+    expect(currentMatch(matches, { from: 8, to: 8 })).toBe(-1);
+    expect(currentMatch(matches, { from: 9, to: 11 })).toBe(-1);
+    expect(currentMatch(matches, { from: 30, to: 33 })).toBe(-1);
+    expect(
+      currentMatch({ from: [], to: [], capped: false }, { from: 0, to: 3 }),
+    ).toBe(-1);
   });
 });
 

@@ -1,3 +1,4 @@
+import { searchPanelOpen, setSearchQuery } from "@codemirror/search";
 import type { Extension } from "@codemirror/state";
 import {
   type BlockInfo,
@@ -8,6 +9,7 @@ import {
 } from "@codemirror/view";
 import type { Block } from "./changes/model.ts";
 import { shownChanges } from "./changes/view.ts";
+import { currentMatch, type Matches, panelMatches } from "./search.ts";
 
 /** Width of the minimap strip in CSS pixels. */
 export const minimapWidth = 40;
@@ -26,6 +28,18 @@ const minSliderHeight = 16;
 
 /** Minimum height of a diff highlight band, in CSS pixels, so single-line changes stay visible. */
 const minMarkerHeight = 4;
+
+/** Height of a search match's mark, in CSS pixels. */
+const matchMarkHeight = 2;
+
+/** Height of the current search match's mark, in CSS pixels, taller so that it stands out. */
+const currentMatchMarkHeight = 3;
+
+/**
+ * Width of the solid bars at either edge of a change band, in CSS pixels. Search matches' marks
+ * are inset by it, so that the bars show beside them.
+ */
+const bandEdge = 3;
 
 /** A diff marker on the minimap, in zero-based document line coordinates. */
 export interface DiffMarker {
@@ -110,6 +124,35 @@ export function diffMarkers(
   return markers;
 }
 
+/**
+ * Merges marks of one height, at tops in CSS pixels in ascending order, into runs that don't
+ * overlap. Each top is snapped to a device pixel, so that marks on the same pixel row become one,
+ * and the runs come back as alternating tops and bottoms in CSS pixels. A document with thousands
+ * of matches has far fewer runs than matches, since the minimap has only so many rows.
+ */
+export function mergeMarks(
+  tops: ArrayLike<number>,
+  height: number,
+  dpr = 1,
+): number[] {
+  const runs: number[] = [];
+  const rows = Math.max(1, Math.round(height * dpr));
+  let start = Number.NaN;
+  let end = Number.NaN;
+  for (let i = 0; i < tops.length; i++) {
+    const row = Math.round((tops[i] ?? 0) * dpr);
+    if (row <= end) {
+      end = Math.max(end, row + rows);
+      continue;
+    }
+    if (!Number.isNaN(start)) runs.push(start / dpr, end / dpr);
+    start = row;
+    end = row + rows;
+  }
+  if (!Number.isNaN(start)) runs.push(start / dpr, end / dpr);
+  return runs;
+}
+
 /** Computes the minimap's document height, per-line pitch, and viewport slider geometry. */
 export function minimapLayout(
   minimapHeight: number,
@@ -169,6 +212,12 @@ class MinimapPlugin {
   private lastWidth = 0;
   private lastHeight = 0;
   private rafId: number | null = null;
+  /** The merged marks of the search matches, and what they were worked out from. */
+  private matchRuns: number[] = [];
+  private runsMatches: Matches | null = null;
+  private runsKey = "";
+  /** Whether the heights of lines have changed since the marks were worked out. */
+  private heightsChanged = true;
 
   constructor(private readonly view: EditorView) {
     const doc = view.dom.ownerDocument;
@@ -206,12 +255,18 @@ class MinimapPlugin {
   update(update: ViewUpdate) {
     const blocks = shownChanges(update.state);
     const dark = this.view.dom.classList.contains("sg-dark");
+    // A change to the document or to the height of a line changes the geometry too.
+    if (update.geometryChanged) this.heightsChanged = true;
     if (
       update.docChanged ||
       update.selectionSet ||
       update.geometryChanged ||
       blocks !== this.lastBlocks ||
-      dark !== this.lastDark
+      dark !== this.lastDark ||
+      searchPanelOpen(update.state) !== searchPanelOpen(update.startState) ||
+      update.transactions.some((tr) =>
+        tr.effects.some((effect) => effect.is(setSearchQuery)),
+      )
     ) {
       this.lastBlocks = blocks;
       this.lastDark = dark;
@@ -350,8 +405,8 @@ class MinimapPlugin {
         ctx.globalAlpha = 0.45;
         ctx.fillRect(0, top, width, span);
         ctx.globalAlpha = 1;
-        ctx.fillRect(0, top, 3, span);
-        ctx.fillRect(width - 3, top, 3, span);
+        ctx.fillRect(0, top, bandEdge, span);
+        ctx.fillRect(width - bandEdge, top, bandEdge, span);
       } else {
         const atEnd = marker.fromLine >= doc.lines;
         const hostBlock = this.view.lineBlockAt(
@@ -376,19 +431,81 @@ class MinimapPlugin {
         ctx.globalAlpha = 0.55;
         ctx.fillRect(0, top, width, span);
         ctx.globalAlpha = 1;
-        ctx.fillRect(0, top, 3, span);
-        ctx.fillRect(width - 3, top, 3, span);
+        ctx.fillRect(0, top, bandEdge, span);
+        ctx.fillRect(width - bandEdge, top, bandEdge, span);
       }
     }
 
-    const headSpan = lineContentSpan(
-      this.view.lineBlockAt(this.view.state.selection.main.head),
-    );
+    // The search matches, inset so that a change band's edge bars show beside them.
+    const matches = panelMatches(this.view);
+    const markWidth = width - 2 * bandEdge;
+    if (matches) {
+      const runs = this.markMatches(matches, toMinimapY, dpr);
+      ctx.fillStyle = token(this.view, "--sg-match-mark", "#a466bf");
+      ctx.globalAlpha = 1;
+      for (let i = 0; i < runs.length; i += 2) {
+        const top = runs[i] ?? 0;
+        ctx.fillRect(bandEdge, top, markWidth, (runs[i + 1] ?? top) - top);
+      }
+    }
+
+    const { main } = this.view.state.selection;
+    const headSpan = lineContentSpan(this.view.lineBlockAt(main.head));
     ctx.fillStyle = heading;
     ctx.globalAlpha = 0.65;
     ctx.fillRect(0, toMinimapY(headSpan.top), width, 1.5);
 
+    // The current match, over the cursor's line, which is usually its own line. The inset leaves
+    // the ends of the cursor's line showing.
+    const current = matches ? currentMatch(matches, main) : -1;
+    if (matches && current >= 0) {
+      const span = lineContentSpan(
+        this.view.lineBlockAt(matches.from[current] ?? 0),
+      );
+      const top = Math.round(toMinimapY(span.top) * dpr) / dpr;
+      ctx.fillStyle = token(this.view, "--sg-current-match-mark", "#d9730d");
+      ctx.globalAlpha = 1;
+      ctx.fillRect(bandEdge, top, markWidth, currentMatchMarkHeight);
+    }
+
     ctx.restore();
+  }
+
+  /**
+   * The marks of the search matches, merged into runs. They are worked out again only when the
+   * matches, the heights of the lines or the scale change, so that moving the cursor or going to
+   * the next match only paints them. Matches on one line share its mark, so the line's position is
+   * looked up once for all of them.
+   */
+  private markMatches(
+    matches: Matches,
+    toMinimapY: (docY: number) => number,
+    dpr: number,
+  ): number[] {
+    const key = `${toMinimapY(0)} ${toMinimapY(1)} ${dpr}`;
+    if (
+      matches === this.runsMatches &&
+      key === this.runsKey &&
+      !this.heightsChanged
+    )
+      return this.matchRuns;
+    const tops = new Float64Array(matches.from.length);
+    let lineEnd = -1;
+    let top = 0;
+    for (let i = 0; i < tops.length; i++) {
+      const from = matches.from[i] ?? 0;
+      if (from > lineEnd) {
+        const block = this.view.lineBlockAt(from);
+        lineEnd = block.to;
+        top = toMinimapY(lineContentSpan(block).top);
+      }
+      tops[i] = top;
+    }
+    this.matchRuns = mergeMarks(tops, matchMarkHeight, dpr);
+    this.runsMatches = matches;
+    this.runsKey = key;
+    this.heightsChanged = false;
+    return this.matchRuns;
   }
 
   private readonly onScroll = () => {
@@ -447,10 +564,10 @@ class MinimapPlugin {
 }
 
 /**
- * A minimap docked to the right edge of the editor, marking the document's changes, the cursor's
- * line and the part of the document in view. It doesn't draw the shape of the text: CodeMirror
- * estimates the heights of lines out of view, so a sketch of the lines would shift as they are
- * measured.
+ * A minimap docked to the right edge of the editor, marking the document's changes, the matches
+ * the find panel has found, the cursor's line and the part of the document in view. It doesn't
+ * draw the shape of the text: CodeMirror estimates the heights of lines out of view, so a sketch of
+ * the lines would shift as they are measured.
  */
 export function minimap(): Extension {
   return ViewPlugin.fromClass(MinimapPlugin);

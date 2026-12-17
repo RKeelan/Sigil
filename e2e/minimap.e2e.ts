@@ -87,6 +87,91 @@ test.describe("in a wide view", () => {
       .toEqual({ hasGreen: true, hasRed: true });
   });
 
+  test("marks the find panel's matches, the current one in a colour of its own, while it is open", async ({
+    demo,
+  }) => {
+    await demo.open("basics");
+    const lines = Array.from({ length: 200 }, (_, i) =>
+      i % 20 === 5 ? `needle ${i}` : `line ${i}`,
+    );
+    await demo.setText(`${lines.join("\n\n")}\n`, 0);
+    await expect(demo.page.locator(".sg-minimap")).toBeVisible();
+    await demo.page.keyboard.press("Control+f");
+    await demo.page.locator(".sg-find [name=search]").fill("needle");
+    await expect(demo.page.locator(".sg-find-count")).toHaveText("1 of 10");
+
+    // The rows down the middle of the minimap in the light palette's match and current match
+    // colours.
+    const markRows = () =>
+      demo.page.evaluate(() => {
+        const el = document.querySelector(
+          ".sg-minimap-canvas",
+        ) as HTMLCanvasElement;
+        const ctx = el.getContext("2d");
+        const rows = { match: [] as number[], current: [] as number[] };
+        if (!ctx || el.width === 0 || el.height === 0) return rows;
+        const { data } = ctx.getImageData(el.width >> 1, 0, 1, el.height);
+        const near = (i: number, rgb: number[]) =>
+          rgb.every((c, k) => Math.abs((data[i + k] as number) - c) < 12);
+        for (let y = 0; y < el.height; y++) {
+          const i = y * 4;
+          if ((data[i + 3] as number) < 250) continue;
+          if (near(i, [0xa4, 0x66, 0xbf])) rows.match.push(y);
+          if (near(i, [0xd9, 0x73, 0x0d])) rows.current.push(y);
+        }
+        return rows;
+      });
+    // Ten matches, each on its own pixel rows: nine in the match colour and the current one in its
+    // own, at the top, where the first match is.
+    const runs = (rows: number[]) =>
+      rows.filter((y, i) => i === 0 || y !== (rows[i - 1] as number) + 1)
+        .length;
+    await expect.poll(async () => runs((await markRows()).match)).toBe(9);
+    let rows = await markRows();
+    expect(runs(rows.current)).toBe(1);
+    expect(rows.current[0]).toBeLessThan(rows.match[0] as number);
+
+    // Going to the next match moves the current match's mark down.
+    await demo.page.locator(".sg-find [name=search]").press("Enter");
+    await expect
+      .poll(async () => (await markRows()).current[0] ?? 0)
+      .toBe(rows.match[0]);
+    rows = await markRows();
+    expect(runs(rows.match)).toBe(9);
+
+    await demo.page.keyboard.press("Escape");
+    await expect.poll(markRows).toEqual({ match: [], current: [] });
+  });
+
+  test("marks thousands of matches in a long document as runs of rows", async ({
+    demo,
+  }) => {
+    await demo.open("manuscript");
+    await expect(demo.page.locator(".sg-minimap")).toBeVisible();
+    await demo.page.keyboard.press("Control+f");
+    await demo.page.locator(".sg-find [name=search]").fill("the");
+    await expect(demo.page.locator(".sg-find-count")).toHaveText(
+      /^1 of \d{4}$/,
+    );
+    // Matches fill the minimap from top to bottom.
+    await expect
+      .poll(() =>
+        demo.page.evaluate(() => {
+          const el = document.querySelector(
+            ".sg-minimap-canvas",
+          ) as HTMLCanvasElement;
+          const ctx = el.getContext("2d");
+          if (!ctx || el.height === 0) return 0;
+          const { data } = ctx.getImageData(el.width >> 1, 0, 1, el.height);
+          let marked = 0;
+          for (let i = 3; i < data.length; i += 4)
+            if ((data[i] as number) > 0) marked++;
+          return marked / el.height;
+        }),
+      )
+      .toBeGreaterThan(0.5);
+  });
+
   test("clicking the minimap scrolls a long document and moves the slider", async ({
     demo,
   }) => {
