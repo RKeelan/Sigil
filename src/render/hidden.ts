@@ -650,11 +650,13 @@ function survives(tr: Transaction, from: number, to: number): boolean {
  * of syntax, join it to another line, as Backspace at the start of the line below a closing
  * fence would, or move a line past it, isn't made: the cursor moves onto the hidden line
  * instead, where Up or Down would put it, which shows it, and the same key then acts in view.
+ * Replace All is left alone, since it changes every match, wherever it is.
  */
 const guard = EditorState.transactionFilter.of(
   (tr): Transaction | TransactionSpec => {
     if (
       !tr.docChanged ||
+      tr.isUserEvent("input.replace.all") ||
       !(
         tr.isUserEvent("input") ||
         tr.isUserEvent("delete") ||

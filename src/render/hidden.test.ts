@@ -351,6 +351,17 @@ describe("editing next to a hidden line", () => {
     );
   });
 
+  test("lets Replace All change it", () => {
+    const state = stateOf(`intro¦\n\n${text}`, livePreview());
+    expect(hidden("", state)).toEqual([5]);
+    const fences = [7, 20];
+    const tr = state.update({
+      changes: fences.map((from) => ({ from, to: from + 3, insert: "~~~" })),
+      userEvent: "input.replace.all",
+    });
+    expect(tr.state.doc.toString()).toBe("intro\n\n~~~js\nlet x;\n~~~\n");
+  });
+
   test("is left alone where nothing is hidden", () => {
     expect(remove("a\n¦b", "backward")).toBe("a¦b");
   });
