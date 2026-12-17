@@ -278,6 +278,51 @@ test("a snippet limited to the start of a line is offered only there", async ({
   expect(await demo.text()).toBe("a todo\n- [ ] x");
 });
 
+test("every snippet whose trigger is typed is offered, and a click takes one", async ({
+  demo,
+}) => {
+  await demo.open("basics");
+  await demo.setText("");
+  await demo.page.keyboard.type(";;sig");
+  const items = demo.page.locator(".sg-snippet");
+  await expect(items).toHaveText(["Yours sincerely,Tab", "Regards,"]);
+  const [first, second] = await Promise.all([
+    items.nth(0).boundingBox(),
+    items.nth(1).boundingBox(),
+  ]);
+  expect(second?.y).toBeGreaterThanOrEqual(
+    (first?.y ?? 0) + (first?.height ?? 0) - 1,
+  );
+  await items.nth(1).click();
+  await expect(items).toHaveCount(0);
+  expect(await demo.text()).toBe(";Regards,\n\n");
+});
+
+test("Enter takes a snippet, and continues a list when none is offered", async ({
+  demo,
+}) => {
+  await demo.open("basics");
+  await demo.setText("- one");
+  await demo.page.keyboard.press("Enter");
+  await demo.page.keyboard.type(";sig");
+  await expect(demo.page.locator(".sg-snippet")).toBeVisible();
+  await demo.page.keyboard.press("Enter");
+  await expect(demo.page.locator(".sg-snippet")).toHaveCount(0);
+  expect(await demo.text()).toBe("- one\n- Regards,\n\n");
+});
+
+test("Escape turns a snippet down, and Enter then types a line break", async ({
+  demo,
+}) => {
+  await demo.open("basics");
+  await demo.setText("");
+  await demo.page.keyboard.type(";date");
+  await demo.page.keyboard.press("Escape");
+  await demo.page.keyboard.press("Enter");
+  await expect(demo.page.locator(".sg-snippet")).toHaveCount(0);
+  expect(await demo.text()).toBe(";date\n");
+});
+
 test("Escape turns a snippet down", async ({ demo }) => {
   await demo.open("basics");
   await demo.setText("");

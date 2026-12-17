@@ -494,19 +494,22 @@ const styles = EditorView.theme({
     borderRadius: "4px",
     color: "var(--sg-fg)",
   },
+  ".sg-snippets": {
+    padding: "0.2em 0",
+    fontFamily: serif,
+  },
   ".sg-snippet": {
     display: "flex",
     alignItems: "baseline",
     gap: "0.9em",
     padding: "0.2em 0.6em",
-    maxWidth: "30em",
     cursor: "pointer",
-    fontFamily: serif,
+  },
+  ".sg-snippet:hover": {
+    backgroundColor: "var(--sg-code-bg)",
   },
   ".sg-snippet-text": {
-    whiteSpace: "pre-wrap",
-    overflow: "hidden",
-    maxHeight: "6.2em",
+    whiteSpace: "pre",
   },
   ".sg-snippet-key": {
     fontFamily: mono,
