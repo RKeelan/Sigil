@@ -187,6 +187,7 @@ function settings(): Settings {
       { trigger: ";date", text: "{{date}}" },
       { trigger: "todo", text: "- [ ] {{cursor}}", lineStart: true },
       { trigger: ";sig", text: "Regards,\n{{cursor}}\n" },
+      { trigger: ";;sig", text: "Yours sincerely,\n{{cursor}}\n" },
     ],
   };
 }
