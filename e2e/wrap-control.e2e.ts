@@ -98,6 +98,8 @@ test("the control's menu works from the keyboard", async ({ demo }) => {
 
 /** The control's right edge, and the right edges of the block's long line and of the view. */
 async function edges(demo: DemoPage, info: string) {
+  // A view wide enough to leave a block that grows past the column room beside the minimap.
+  await demo.page.setViewportSize({ width: 1400, height: 800 });
   await demo.open("basics");
   await demo.setText(text.replace("```python", `\`\`\`python ${info}`), 0);
   const row = await demo.line("y = 1").boundingBox();

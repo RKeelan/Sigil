@@ -1,7 +1,7 @@
 import { expect, test } from "./demo.ts";
 
 // The minimap is shown only when the view has room for the column, its gutters and the minimap's
-// width on both sides, which the default viewport doesn't.
+// width on both sides, which a narrow view doesn't.
 test.describe("in a wide view", () => {
   test.use({ viewport: { width: 1400, height: 800 } });
 
@@ -15,6 +15,41 @@ test.describe("in a wide view", () => {
     await expect(rail).toHaveCount(0);
     await demo.page.getByRole("checkbox", { name: "Minimap" }).check();
     await expect(rail).toBeVisible();
+  });
+
+  test("is a narrow strip that marks the cursor's line but draws no sketch of the lines", async ({
+    demo,
+  }) => {
+    await demo.open("manuscript");
+    const rail = demo.page.locator(".sg-minimap");
+    await expect(rail).toBeVisible();
+    const box = await rail.boundingBox();
+    if (!box) throw new Error("Minimap has no bounding box.");
+    expect(box.width).toBe(40);
+
+    // With no changes, only the cursor's line is drawn: a band a pixel or two high.
+    await expect
+      .poll(() =>
+        demo.page.evaluate(() => {
+          const el = document.querySelector(
+            ".sg-minimap-canvas",
+          ) as HTMLCanvasElement;
+          const ctx = el.getContext("2d");
+          if (!ctx || el.width === 0 || el.height === 0) return false;
+          const { data } = ctx.getImageData(0, 0, el.width, el.height);
+          let rows = 0;
+          for (let y = 0; y < el.height; y++) {
+            for (let x = 0; x < el.width; x++) {
+              if ((data[(y * el.width + x) * 4 + 3] as number) > 0) {
+                rows++;
+                break;
+              }
+            }
+          }
+          return rows > 0 && rows <= 3;
+        }),
+      )
+      .toBe(true);
   });
 
   test("draws full-width diff highlights across the minimap for added and removed lines", async ({
@@ -125,7 +160,7 @@ test("keeps the Stage buttons clear of the minimap when it is shown", async ({
 test("shows the minimap in a narrow view when the text fills the view", async ({
   demo,
 }) => {
-  await demo.page.setViewportSize({ width: 1000, height: 800 });
+  await demo.page.setViewportSize({ width: 900, height: 800 });
   await demo.open("long-lines");
   const rail = demo.page.locator(".sg-minimap");
   await expect(rail).toBeHidden();

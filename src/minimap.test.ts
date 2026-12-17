@@ -8,6 +8,7 @@ import {
   lineContentSpan,
   minimapLayout,
   minimapShownClass,
+  minimapWidth,
   yToScrollTop,
 } from "./minimap.ts";
 
@@ -161,7 +162,7 @@ describe("minimap plugin", () => {
     expect(editor.view.scrollDOM.scrollTop).toBe(40);
   });
 
-  test("draws headings, code fences, prose, diffs and cursor onto the canvas and scrubs on drag", async () => {
+  test("draws the changes and the cursor's line across the canvas, but not the lines, and scrubs on drag", async () => {
     const editor = open(
       "# Heading\n\nParagraph text\n```\ncode line\n```\nAdded line\n",
     );
@@ -190,14 +191,14 @@ describe("minimap plugin", () => {
     const calls: { fillStyle: string; width: number; height: number }[] = [];
     const context = {
       fillStyle: "",
-      strokeStyle: "",
-      lineWidth: 1,
       globalAlpha: 1,
       save() {},
       restore() {},
       scale() {},
-      clearRect() {},
-      strokeRect() {},
+      clearRect() {
+        // Keep only the last drawing.
+        calls.length = 0;
+      },
       fillRect(_x: number, _y: number, width: number, height: number) {
         calls.push({ fillStyle: this.fillStyle, width, height });
       },
@@ -208,12 +209,17 @@ describe("minimap plugin", () => {
       index: "# Heading\n\nParagraph text\n```\ncode line\n```\nRemoved line\n",
     });
     await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(calls.length).toBeGreaterThan(5);
-    expect(calls.some((call) => call.width === 84)).toBe(true);
+    // An added band and a removed band, each filled across with a solid edge on either side, and
+    // the cursor's line.
+    expect(calls).toHaveLength(7);
+    expect(calls.filter((call) => call.width === minimapWidth).length).toBe(3);
+    expect(
+      calls.every((call) => call.width === minimapWidth || call.width === 3),
+    ).toBe(true);
 
     const rail = editor.view.dom.querySelector(".sg-minimap") as HTMLElement;
     rail.getBoundingClientRect = () =>
-      ({ top: 0, left: 0, width: 84, height: 200 }) as DOMRect;
+      ({ top: 0, left: 0, width: minimapWidth, height: 200 }) as DOMRect;
     rail.dispatchEvent(
       new PointerEvent("pointerdown", { button: 0, clientY: 18 }),
     );

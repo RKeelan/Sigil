@@ -10,7 +10,7 @@ import type { Block } from "./changes/model.ts";
 import { shownChanges } from "./changes/view.ts";
 
 /** Width of the minimap strip in CSS pixels. */
-export const minimapWidth = 84;
+export const minimapWidth = 40;
 
 /**
  * The class on the minimap while the view is wide enough to show it. The theme hides the minimap
@@ -26,9 +26,6 @@ const minSliderHeight = 16;
 
 /** Minimum height of a diff highlight band, in CSS pixels, so single-line changes stay visible. */
 const minMarkerHeight = 4;
-
-/** Approximate rendered height of one prose line, in CSS pixels, used to subdivide wrapped blocks. */
-const approxRowHeight = 26;
 
 /** A diff marker on the minimap, in zero-based document line coordinates. */
 export interface DiffMarker {
@@ -159,9 +156,6 @@ function token(view: EditorView, name: string, fallback: string): string {
   const value = win?.getComputedStyle(view.dom).getPropertyValue(name).trim();
   return value || fallback;
 }
-
-const headingPattern = /^\s*#{1,6}\s/;
-const fencePattern = /^\s*(```|~~~)/;
 
 class MinimapPlugin {
   private readonly root: HTMLElement;
@@ -331,21 +325,14 @@ class MinimapPlugin {
       Number.parseFloat(
         win?.getComputedStyle(this.view.contentDOM).paddingTop ?? "0",
       ) || 0;
-    const fg = token(this.view, "--sg-fg", "#2a201b");
     const heading = token(this.view, "--sg-heading", "#004674");
-    const muted = token(this.view, "--sg-muted", "#6b5d52");
-    const surface = token(this.view, "--sg-code-bg", "#e9e0cc");
-    const rule = token(this.view, "--sg-rule", "#dcd0bb");
     const addedBar = token(this.view, "--sg-added-bar", "#3a9d46");
     const removedBar = token(this.view, "--sg-removed-bar", "#cf4338");
 
     const markers = diffMarkers(this.lastBlocks, doc.lines);
-    const barLeft = 6;
-    const barMaxWidth = width - 14;
-    const docPixelHeight = Math.max(1, this.view.contentHeight);
     const toMinimapY = (docY: number) => (docY + paddingTop) * layout.scale;
 
-    // Draw full-width diff bands first using each block's actual rendered vertical bounds.
+    // Draw full-width diff bands using each block's actual rendered vertical bounds.
     for (const marker of markers) {
       if (marker.kind === "added") {
         const first = lineContentSpan(
@@ -392,94 +379,6 @@ class MinimapPlugin {
         ctx.fillRect(0, top, 3, span);
         ctx.fillRect(width - 3, top, 3, span);
       }
-    }
-
-    // Walk rendered blocks in document-pixel order so wrapped lines and collapsed diagrams match.
-    const minStepDocY = Math.max(1, 2 / Math.max(layout.scale, 0.001));
-    let docY = 0;
-    let lastBlockTop = -1;
-    while (docY < docPixelHeight) {
-      const block = this.view.lineBlockAtHeight(docY);
-      if (block.top === lastBlockTop) {
-        docY += minStepDocY;
-        continue;
-      }
-      lastBlockTop = block.top;
-
-      const startLine = doc.lineAt(block.from);
-      const content = lineContentSpan(block);
-      const contentPixelHeight = content.bottom - content.top;
-      const blockTopY = toMinimapY(content.top);
-      const blockHeightY = contentPixelHeight * layout.scale;
-
-      if (block.to > startLine.to && blockHeightY >= 4) {
-        // Multi-line replaced widget (e.g. collapsed Mermaid diagram or folded front matter).
-        ctx.fillStyle = surface;
-        ctx.globalAlpha = 0.85;
-        ctx.fillRect(
-          barLeft,
-          blockTopY + 1,
-          barMaxWidth,
-          Math.max(2, blockHeightY - 2),
-        );
-        ctx.strokeStyle = rule;
-        ctx.globalAlpha = 0.9;
-        ctx.lineWidth = 1;
-        ctx.strokeRect(
-          barLeft + 0.5,
-          blockTopY + 1.5,
-          barMaxWidth - 1,
-          Math.max(1, blockHeightY - 3),
-        );
-      } else {
-        const text = startLine.text;
-        const trimmed = text.trimStart();
-        if (trimmed.length > 0) {
-          const indent = text.length - trimmed.length;
-          const barX =
-            barLeft + Math.min(barMaxWidth * 0.4, (indent / 90) * barMaxWidth);
-          const available = barMaxWidth - (barX - barLeft);
-          const isHeading = headingPattern.test(text);
-          const isFence = fencePattern.test(text);
-          const rows = Math.max(
-            1,
-            Math.min(
-              Math.ceil(blockHeightY / 2.5),
-              Math.round(contentPixelHeight / approxRowHeight),
-            ),
-          );
-          const rowPitch = blockHeightY / rows;
-          const barHeight = Math.max(1, Math.min(2, rowPitch * 0.65));
-
-          if (isHeading) {
-            ctx.fillStyle = heading;
-            ctx.globalAlpha = 0.8;
-          } else if (isFence) {
-            ctx.fillStyle = muted;
-            ctx.globalAlpha = 0.45;
-          } else {
-            ctx.fillStyle = fg;
-            ctx.globalAlpha = 0.3;
-          }
-
-          for (let row = 0; row < rows; row++) {
-            const isLast = row === rows - 1;
-            const rowChars = isLast
-              ? Math.min(90, Math.max(12, trimmed.length - row * 90))
-              : 90;
-            const barWidth = Math.max(2, (rowChars / 90) * available);
-            const barY = blockTopY + row * rowPitch;
-            ctx.fillRect(
-              row === 0 ? barX : barLeft,
-              barY,
-              barWidth,
-              isHeading ? Math.max(barHeight, 2) : barHeight,
-            );
-          }
-        }
-      }
-
-      docY = Math.max(block.bottom + 0.5, docY + minStepDocY);
     }
 
     const headSpan = lineContentSpan(
@@ -547,7 +446,12 @@ class MinimapPlugin {
   }
 }
 
-/** A VS Code–inspired minimap docked to the right edge of the editor, showing document shape and diffs. */
+/**
+ * A minimap docked to the right edge of the editor, marking the document's changes, the cursor's
+ * line and the part of the document in view. It doesn't draw the shape of the text: CodeMirror
+ * estimates the heights of lines out of view, so a sketch of the lines would shift as they are
+ * measured.
+ */
 export function minimap(): Extension {
   return ViewPlugin.fromClass(MinimapPlugin);
 }
