@@ -60,6 +60,68 @@ test("staging every change makes the index the document", async ({ demo }) => {
   await expect(demo.page.locator(".sg-removed")).toHaveCount(0);
 });
 
+test("right-clicking a change's buttons offers Revert Change, which puts the index's text back", async ({
+  demo,
+}) => {
+  await demo.open("changes");
+  const stage = demo.page.locator(".sg-action");
+  await expect(stage).toHaveCount(4);
+  await stage.first().click({ button: "right" });
+  // The right button doesn't stage the change.
+  expect(await demo.page.evaluate(() => window.sigil.index)).toBe(index);
+  const menu = demo.page.getByRole("menu", { name: "Change" });
+  await expect(menu).toBeInViewport();
+  await expect(menu.getByRole("menuitem")).toHaveText([
+    "Stage Change",
+    "Revert Change",
+  ]);
+  await demo.page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  // The page's own menu doesn't open over it.
+  const defaultPrevented = demo.page.evaluate(
+    () =>
+      new Promise<boolean>((resolve) =>
+        document.addEventListener(
+          "contextmenu",
+          (event) => resolve(event.defaultPrevented),
+          { once: true },
+        ),
+      ),
+  );
+  await stage.first().click({ button: "right" });
+  expect(await defaultPrevented).toBe(true);
+  await menu.getByRole("menuitem", { name: "Revert Change" }).click();
+  await expect(menu).toHaveCount(0);
+  // The document gets the index's line back, and the index is untouched.
+  const before =
+    "The harbour was quiet when the ship came in. Nobody on the quay looked up.";
+  const after =
+    "The harbour was silent when the ship came in. Nobody on the quay looked up from their work.";
+  expect(await demo.text()).toBe(text.replace(after, before));
+  expect(await demo.page.evaluate(() => window.sigil.index)).toBe(index);
+  await expect(stage).toHaveCount(3);
+  await expect(
+    demo.page.locator(".sg-deleted", { hasText: "quie" }),
+  ).toHaveCount(0);
+  // The revert is an edit, which undo takes back.
+  await demo.page.keyboard.press("Control+z");
+  expect(await demo.text()).toBe(text);
+  await expect(stage).toHaveCount(4);
+});
+
+test("the Staged view's change menu offers only Unstage Change", async ({
+  demo,
+}) => {
+  await demo.open("changes");
+  await demo.page.getByRole("radio", { name: "Staged", exact: true }).check();
+  await demo.page.locator(".sg-action").first().click({ button: "right" });
+  const menu = demo.page.getByRole("menu", { name: "Change" });
+  await expect(menu.getByRole("menuitem")).toHaveText(["Unstage Change"]);
+  await menu.getByRole("menuitem", { name: "Unstage Change" }).click();
+  await expect(demo.page.locator(".sg-action")).toHaveCount(2);
+  expect(await demo.text()).toBe(text);
+});
+
 test("Stage and Go To Next scrolls the next change into view", async ({
   demo,
 }) => {

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { undo } from "@codemirror/commands";
 import { type Block, blockKey } from "./changes/model.ts";
-import { applyChange, shownChanges } from "./changes/view.ts";
-import type { Host, Sigil } from "./editor.ts";
+import { applyChange, revertChange, shownChanges } from "./changes/view.ts";
+import type { Host, Sigil, TextChange } from "./editor.ts";
 import { foldedFrontMatter } from "./frontmatter.ts";
 import { measureIn, remeasure } from "./render/measure.ts";
 import { closeSigil, openSigil } from "./testing.ts";
@@ -23,6 +24,32 @@ function mousedown(element: Element | null | undefined) {
   element.dispatchEvent(
     new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }),
   );
+}
+
+/** Right-clicks an element, and returns whether the page's own menu was kept from opening. */
+function contextMenu(element: Element | null | undefined): boolean {
+  if (!element) throw new Error("There is nothing to right-click.");
+  return !element.dispatchEvent(
+    new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+  );
+}
+
+/** The labels of the items of the change menu that is open. */
+function menuLabels(sigil: Sigil): string[] {
+  return [
+    ...sigil.view.dom.querySelectorAll(".sg-change-menu .sg-menu-item"),
+  ].map((item) => item.textContent ?? "");
+}
+
+/** The item of the open change menu with the given label. */
+function menuItem(sigil: Sigil, label: string): HTMLElement {
+  const item = [
+    ...sigil.view.dom.querySelectorAll<HTMLElement>(
+      ".sg-change-menu .sg-menu-item",
+    ),
+  ].find((element) => element.textContent === label);
+  if (!item) throw new Error(`The menu has no item "${label}".`);
+  return item;
 }
 
 describe("live preview", () => {
@@ -532,6 +559,113 @@ describe("changes", () => {
     expect(count(sigil, ".sg-removed")).toBe(0);
   });
 
+  test("opens a menu with Stage Change and Revert Change when a change's buttons are right-clicked", () => {
+    const indexes: string[] = [];
+    const sigil = review({ setIndex: (value) => indexes.push(value) });
+    const button = sigil.view.dom.querySelector(".sg-action");
+    // The right button neither stages the change nor moves the selection.
+    button?.dispatchEvent(
+      new MouseEvent("mousedown", {
+        bubbles: true,
+        cancelable: true,
+        button: 2,
+      }),
+    );
+    expect(indexes).toEqual([]);
+    expect(contextMenu(button)).toBe(true);
+    expect(menuLabels(sigil)).toEqual(["Stage Change", "Revert Change"]);
+    // Opening it again replaces it, and a click elsewhere, Escape, or an edit closes it.
+    contextMenu(sigil.view.dom.querySelector(".sg-action-next"));
+    expect(count(sigil, ".sg-change-menu")).toBe(1);
+    document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    expect(count(sigil, ".sg-change-menu")).toBe(0);
+    contextMenu(button);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(count(sigil, ".sg-change-menu")).toBe(0);
+    contextMenu(button);
+    sigil.view.dispatch({ changes: { from: 0, insert: "!" } });
+    expect(count(sigil, ".sg-change-menu")).toBe(0);
+    sigil.view.dispatch({ changes: { from: 0, to: 1 } });
+    contextMenu(sigil.view.dom.querySelector(".sg-action"));
+    menuItem(sigil, "Stage Change").click();
+    expect(indexes).toEqual([
+      "one\ntwo more words here to keep\nmiddle\nthree\nfour\n",
+    ]);
+    expect(count(sigil, ".sg-change-menu")).toBe(0);
+  });
+
+  test("moves between the menu's items with the arrow keys", () => {
+    const sigil = review();
+    contextMenu(sigil.view.dom.querySelector(".sg-action"));
+    const key = (name: string) =>
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: name, cancelable: true }),
+      );
+    const focused = () => document.activeElement?.textContent;
+    key("ArrowDown");
+    expect(focused()).toBe("Stage Change");
+    key("ArrowDown");
+    expect(focused()).toBe("Revert Change");
+    key("ArrowDown");
+    expect(focused()).toBe("Stage Change");
+    key("ArrowUp");
+    expect(focused()).toBe("Revert Change");
+    key("Home");
+    expect(focused()).toBe("Stage Change");
+    key("End");
+    expect(focused()).toBe("Revert Change");
+    key("Enter");
+    expect(count(sigil, ".sg-change-menu")).toBe(1);
+    key("Tab");
+    expect(count(sigil, ".sg-change-menu")).toBe(0);
+  });
+
+  test("reverts a change as an edit the host is told of, which undo takes back", () => {
+    const edits: (readonly TextChange[])[] = [];
+    const indexes: string[] = [];
+    const sigil = review({
+      edit: (changes) => edits.push(changes),
+      setIndex: (value) => indexes.push(value),
+    });
+    contextMenu(sigil.view.dom.querySelector(".sg-action"));
+    menuItem(sigil, "Revert Change").click();
+    expect(sigil.text).toBe(
+      "one\ntwo words here to keep\nmiddle\nfour\nfive\n",
+    );
+    expect(edits.length).toBe(1);
+    expect(indexes).toEqual([]);
+    expect(shownChanges(sigil.view.state).map(blockKey)).toEqual([
+      "3:4:3:3",
+      "5:5:4:5",
+    ]);
+    // Reverting the line put in at the end takes it out, and reverting the line taken out puts it
+    // back.
+    revertChange(sigil.view, "5:5:4:5");
+    revertChange(sigil.view, "3:4:3:3");
+    expect(sigil.text).toBe(index);
+    expect(shownChanges(sigil.view.state)).toEqual([]);
+    // Each revert is a step of undo of its own.
+    expect(undo(sigil.view)).toBe(true);
+    expect(sigil.text).toBe("one\ntwo words here to keep\nmiddle\nfour\n");
+    undo(sigil.view);
+    undo(sigil.view);
+    expect(sigil.text).toBe(text);
+  });
+
+  test("reverts only the selected lines of a change", () => {
+    const sigil = openSigil("a\nx\ny\nz\n");
+    sigil.setChanges({ index: "a\nz\n" });
+    const y = sigil.view.state.doc.line(3);
+    sigil.view.dispatch({ selection: { anchor: y.from, head: y.to } });
+    revertChange(sigil.view, "1:1:1:3");
+    expect(sigil.text).toBe("a\nx\nz\n");
+    expect(shownChanges(sigil.view.state).map(blockKey)).toEqual(["1:1:1:2"]);
+    // A selection that takes none of the change leaves the whole change to be reverted.
+    sigil.view.dispatch({ selection: { anchor: 0, head: 1 } });
+    revertChange(sigil.view, "1:1:1:2");
+    expect(sigil.text).toBe("a\nz\n");
+  });
+
   test("keeps a line of syntax in view while a change to it is waiting", () => {
     const source = "```js\nlet x;\n```\n\nend";
     const sigil = openSigil(source);
@@ -587,6 +721,17 @@ describe("staged view", () => {
         ?.getAttribute("aria-label"),
     ).toBe("Unstage and Go To Next");
     expect(sigil.text).toBe(text);
+  });
+
+  test("offers only Unstage Change in a change's menu, and doesn't revert", () => {
+    const indexes: string[] = [];
+    const sigil = staged((value) => indexes.push(value));
+    contextMenu(sigil.view.dom.querySelector(".sg-action"));
+    expect(menuLabels(sigil)).toEqual(["Unstage Change"]);
+    revertChange(sigil.view, "1:2:1:3");
+    expect(sigil.view.state.doc.toString()).toBe(index);
+    menuItem(sigil, "Unstage Change").click();
+    expect(indexes).toEqual([head]);
   });
 
   test("needs HEAD's text", () => {
