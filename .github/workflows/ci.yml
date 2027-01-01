@@ -3,8 +3,16 @@ name: CI
 # The Release workflow runs these checks too, through workflow_call.
 on:
   pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
   workflow_call:
+
+# A newer push to a pull request cancels the run still going for the one before. On main, a run finishes, and only the newest of
+# the pushes since then waits for it.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -12,6 +20,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
